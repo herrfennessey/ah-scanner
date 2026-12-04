@@ -279,3 +279,24 @@ func TestItemTransientFailureIsNotRecordedAsAbsent(t *testing.T) {
 		t.Fatalf("a transient failure must stay retryable: tooltip %q err %v", it.Tooltip, err)
 	}
 }
+
+// Blizzard sends the day without a leading zero ("Fri, 4 Dec 2026"), which http.ParseTime rejects.
+// Every snapshot from 1 Dec 2026 stored last_modified = 0 until this was handled.
+func TestParseHTTPTimeAcceptsUnpaddedDay(t *testing.T) {
+	cases := map[string]time.Time{
+		"Fri, 4 Dec 2026 18:18:45 GMT":  time.Date(2026, 12, 4, 18, 18, 45, 0, time.UTC),
+		"Tue, 1 Dec 2026 00:00:09 GMT":  time.Date(2026, 12, 1, 0, 0, 9, 0, time.UTC),
+		"Fri, 04 Dec 2026 18:18:45 GMT": time.Date(2026, 12, 4, 18, 18, 45, 0, time.UTC),
+		"Mon, 30 Nov 2026 23:22:30 GMT": time.Date(2026, 11, 30, 23, 22, 30, 0, time.UTC),
+	}
+	for in, want := range cases {
+		if got := ParseHTTPTime(in); got != want.Unix() {
+			t.Errorf("ParseHTTPTime(%q) = %d, want %d", in, got, want.Unix())
+		}
+	}
+	for _, bad := range []string{"", "yesterday", "Fri, 4 Dec 2026"} {
+		if got := ParseHTTPTime(bad); got != 0 {
+			t.Errorf("ParseHTTPTime(%q) = %d, want 0", bad, got)
+		}
+	}
+}

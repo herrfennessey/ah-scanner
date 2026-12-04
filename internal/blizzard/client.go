@@ -392,10 +392,18 @@ func ParseHTTPTime(s string) int64 {
 	}
 	t, err := http.ParseTime(s)
 	if err != nil {
-		return 0
+		// Blizzard sends the day unpadded on days 1-9 ("Fri, 4 Dec 2026 ..."), which http.TimeFormat's
+		// two-digit day rejects. Without this every snapshot of those days stored no Last-Modified.
+		t, err = time.Parse(unpaddedTimeFormat, s)
+		if err != nil {
+			return 0
+		}
 	}
 	return t.Unix()
 }
+
+// unpaddedTimeFormat is http.TimeFormat with a one-or-two digit day.
+const unpaddedTimeFormat = "Mon, 2 Jan 2006 15:04:05 GMT"
 
 // RulesetPath builds /data/wow/ruleset/{id}/auctions/... paths.
 func RulesetPath(rulesetID int, rest string) string {
