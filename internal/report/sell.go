@@ -231,7 +231,7 @@ func AnalyzeSell(ctx context.Context, st *store.Store, o SellOptions) (*SellAnal
 	if err != nil {
 		return nil, err
 	}
-	auctions, err := loadSellAuctions(ctx, st.DB, o.HouseID, key, since, o.Now.Unix())
+	auctions, err := loadSellAuctions(ctx, st.DB, o.HouseID, key, since, o.Now.Unix(), points)
 	if err != nil {
 		return nil, err
 	}
@@ -535,17 +535,23 @@ func loadSnapPoints(ctx context.Context, db *sql.DB, houseID int64, k Key, since
 	return out, rows.Err()
 }
 
-func loadSellAuctions(ctx context.Context, db *sql.DB, houseID int64, k Key, since, now int64) ([]sellAuction, error) {
+// points are the item's snapshots since `since` (loadSnapPoints): each auction's position is
+// judged against the cheapest listing in the snapshot it first appeared in. Looking that up in SQL
+// per auction walked every snapshot the item was ever in, minutes for a busy commodity.
+func loadSellAuctions(ctx context.Context, db *sql.DB, houseID int64, k Key, since, now int64, points []snapPoint) ([]sellAuction, error) {
+	minAt := make(map[int64]int64, len(points))
+	for _, p := range points {
+		if _, ok := minAt[p.t]; !ok {
+			minAt[p.t] = p.min
+		}
+	}
 	// Auctions already listed in the very first snapshot have an unknown post time: skip them.
 	var firstSnap sql.NullInt64
 	if err := db.QueryRowContext(ctx, `SELECT MIN(COALESCE(NULLIF(last_modified,0), fetched_at)) FROM snapshot WHERE house_id=?
 		AND kind=(SELECT kind FROM auction WHERE house_id=? AND item_id=? LIMIT 1)`, houseID, houseID, k.Item).Scan(&firstSnap); err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT a.first_seen, COALESCE(a.closed_at,0), COALESCE(a.outcome,''), COALESCE(a.unit_price,0), a.qty_first, a.qty_last,
-		COALESCE((SELECT i.min_unit FROM snapshot s JOIN item_snapshot i ON i.snapshot_id=s.id
-		          WHERE s.house_id=a.house_id AND s.kind=a.kind AND COALESCE(NULLIF(s.last_modified,0), s.fetched_at)=a.first_seen
-		          AND i.item_id=a.item_id AND i.variant=a.variant LIMIT 1),0)
+	rows, err := db.QueryContext(ctx, `SELECT a.first_seen, COALESCE(a.closed_at,0), COALESCE(a.outcome,''), COALESCE(a.unit_price,0), a.qty_first, a.qty_last
 		FROM auction a WHERE a.house_id=? AND a.item_id=? AND a.variant=? AND a.first_seen>=? AND a.first_seen>? AND a.unit_price>0
 		ORDER BY a.first_seen`, houseID, k.Item, k.Variant, since, firstSnap.Int64)
 	if err != nil {
@@ -555,10 +561,10 @@ func loadSellAuctions(ctx context.Context, db *sql.DB, houseID int64, k Key, sin
 	var out []sellAuction
 	for rows.Next() {
 		var a sellAuction
-		var snapMin int64
-		if err := rows.Scan(&a.first, &a.closed, &a.outcome, &a.price, &a.qty, &a.qtyLast, &snapMin); err != nil {
+		if err := rows.Scan(&a.first, &a.closed, &a.outcome, &a.price, &a.qty, &a.qtyLast); err != nil {
 			return nil, err
 		}
+		snapMin := minAt[a.first]
 		switch r := float64(a.price) / float64(max(snapMin, 1)); {
 		case snapMin == 0 || a.price <= snapMin:
 			a.position = "cheapest"
