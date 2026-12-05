@@ -131,11 +131,12 @@ func addEvidence(ctx context.Context, db *sql.DB, house int64, faction string, k
 		}
 	}
 
-	// Certain sales in the last 48 hours.
+	// Certain sales in the last 48 hours. The auctions are walked by closing time: item by item
+	// (auction_item), the lookups jump around the table and read its pages several times over.
 	rows, err := db.QueryContext(ctx, `SELECT item_id, variant, ts, units, unit_price FROM sale_event
 			WHERE house_id=? AND ts>? AND ts<=? AND outcome='partial' AND item_id IN (SELECT value FROM json_each(?))
 		UNION ALL
-		SELECT a.item_id, a.variant, a.closed_at, a.qty_last, a.unit_price FROM auction a
+		SELECT a.item_id, a.variant, a.closed_at, a.qty_last, a.unit_price FROM auction a INDEXED BY auction_closed
 			WHERE a.house_id=? AND a.closed_at>? AND a.closed_at<=? AND a.outcome='sold' AND a.item_id IN (SELECT value FROM json_each(?))`,
 		house, at-48*3600, at, ids, house, at-48*3600, at, ids)
 	if err != nil {
