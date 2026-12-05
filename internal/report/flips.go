@@ -739,7 +739,11 @@ func nearSupply(s *FlipStat, price, skip int64) int64 {
 const (
 	// fallingFloor: a resale price under this share of the reference market value means the
 	// market is sliding, and the stock could be worth less again by the time it sells.
-	fallingFloor = 0.85
+	// Backtest Nov 25 - Dec 3 (100g, hourly): 0.80 instead of 0.85 added 82 casual and 60 away
+	// flips returning 60-79% marked against 55-57% for the rest. Lower floors (0.55) added more
+	// at the same return, but the window had no sharp slide and Giant Egg (resale at 0.79 of
+	// market value, see TestFallingMarketOnlyAtHighRisk) is a slide that must stay rejected.
+	fallingFloor = 0.80
 	// fallingTrend: the asking price falling faster than this a day is a slide too.
 	fallingTrend = -0.10
 	// minProof: separate purchases at or above the resale price in the last 12 hours.
