@@ -40,18 +40,24 @@ func (s *Server) flipInputs(ctx context.Context) (*report.FlipInputs, error) {
 	if t == 0 {
 		return nil, errors.New("flips aren't computed yet: they appear after the collector's first scan")
 	}
-	_, b, err := s.Store.LoadFlipCache(ctx)
+	v, err, _ := s.group.Do("flips/"+strconv.FormatInt(t, 10), func() (any, error) {
+		_, b, err := s.Store.LoadFlipCache(context.WithoutCancel(ctx))
+		if err != nil {
+			return nil, err
+		}
+		in := &report.FlipInputs{}
+		if err := json.Unmarshal(b, in); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		s.flipCache = in
+		s.mu.Unlock()
+		return in, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	in := &report.FlipInputs{}
-	if err := json.Unmarshal(b, in); err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	s.flipCache = in
-	s.mu.Unlock()
-	return in, nil
+	return v.(*report.FlipInputs), nil
 }
 
 func (s *Server) flips(ctx context.Context, gold int64, style string, limit int) (*flipsResult, error) {

@@ -122,6 +122,9 @@ func parseFlags(cmd string, args []string, defDays int, defMinSold float64) (*fl
 	return f, pos, nil
 }
 
+// webConns is how many queries the web UI and /mcp run at once.
+const webConns = 4
+
 func run(ctx context.Context, cmd string, args []string) error {
 	if cmd == "collect" || cmd == "once" || cmd == "serve" {
 		// First, so a build that fails on config or the database still says which it was.
@@ -186,9 +189,10 @@ func run(ctx context.Context, cmd string, args []string) error {
 			return errors.Join(err, c.RefreshAfterPublish(ctx)) // today's rollup and the flip inputs
 		}
 		if cfg.Listen != "" {
-			// Its own connection pool: the collector's single connection is held for whole
-			// snapshot transactions and the nightly VACUUM INTO, which would stall the UI and /mcp.
-			webStore, err := store.Open(cfg.DBPath())
+			// Its own read-only pool: the collector's single connection is held for whole
+			// snapshot transactions and the nightly VACUUM INTO, which would stall the UI and /mcp,
+			// and with one connection a slow request would hold up every other.
+			webStore, err := store.OpenReadOnly(cfg.DBPath(), webConns)
 			if err != nil {
 				return err
 			}
@@ -223,7 +227,12 @@ func run(ctx context.Context, cmd string, args []string) error {
 		if cfg.ClientID != "" {
 			api = blizzard.New(cfg.APIBase, cfg.TokenURL, cfg.ClientID, cfg.ClientSecret, cfg.Locale, log)
 		}
-		return (&web.Server{Cfg: cfg, Store: st, Log: log, API: api}).ListenAndServe(ctx, addr)
+		webStore, err := store.OpenReadOnly(cfg.DBPath(), webConns)
+		if err != nil {
+			return err
+		}
+		defer webStore.Close()
+		return (&web.Server{Cfg: cfg, Store: webStore, Log: log, API: api}).ListenAndServe(ctx, addr)
 	case "backtest":
 		return runBacktest(ctx, cfg, st, f)
 	case "rollup":
