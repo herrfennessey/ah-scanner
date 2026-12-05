@@ -23,6 +23,7 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/listing"
 	"github.com/herrfennessey/ah-scanner/internal/report"
 	"github.com/herrfennessey/ah-scanner/internal/store"
+	"golang.org/x/sync/singleflight"
 )
 
 //go:embed static
@@ -34,9 +35,19 @@ type Server struct {
 	Log   *slog.Logger
 	API   *blizzard.Client // character lookups for the Upgrades page; nil disables it
 
-	mu        sync.Mutex
-	cache     map[int64]cachedList
-	flipCache *report.FlipInputs
+	mu         sync.Mutex
+	cache      map[int64]cachedList
+	flipCache  *report.FlipInputs
+	houseCache cachedHouses
+	// One rebuild of a house's rows or the flip inputs at a time: an item page asks for every
+	// house at once, and each would otherwise rebuild the same rows on its own.
+	group singleflight.Group
+}
+
+type cachedHouses struct {
+	ok     bool
+	stamp  int64
+	houses []House
 }
 
 type cachedList struct {
@@ -81,11 +92,39 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 		defer cancel()
 		srv.Shutdown(sh)
 	}()
+	go s.warm(ctx, 30*time.Second)
 	s.Log.Info("web UI listening", "addr", addr)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+// warm rebuilds what pages share (each house's rows, the decoded flip inputs) soon after the
+// collector publishes, so the first visitor after a scan doesn't wait for it.
+func (s *Server) warm(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		hs, err := s.houseList(ctx)
+		if err == nil {
+			for _, h := range hs {
+				if _, err := s.buildRows(ctx, h.ID); err != nil && ctx.Err() == nil {
+					s.Log.Warn("warm rows", "house", h.ID, "err", err)
+				}
+			}
+		}
+		if at, err := s.Store.FlipCacheTime(ctx); err == nil && at > 0 {
+			if _, err := s.flipInputs(ctx); err != nil && ctx.Err() == nil {
+				s.Log.Warn("warm flips", "err", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -113,7 +152,30 @@ type House struct {
 	depositMult float64 // deposit_factor: Blackwater's deposit is 5x a faction house's
 }
 
+// houseList resolves the configured houses with their latest scan. Every request asks for it,
+// so it is kept until the next snapshot.
 func (s *Server) houseList(ctx context.Context) ([]House, error) {
+	var stamp int64
+	if err := s.Store.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id),0) FROM snapshot`).Scan(&stamp); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	c := s.houseCache
+	s.mu.Unlock()
+	if c.ok && c.stamp == stamp {
+		return c.houses, nil
+	}
+	out, err := s.loadHouses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.houseCache = cachedHouses{ok: true, stamp: stamp, houses: out}
+	s.mu.Unlock()
+	return out, nil
+}
+
+func (s *Server) loadHouses(ctx context.Context) ([]House, error) {
 	var out []House
 	for _, h := range s.Cfg.Houses {
 		id := h.ID
@@ -259,7 +321,27 @@ func (s *Server) buildRows(ctx context.Context, houseID int64) ([]ItemRow, error
 		return c.rows, nil
 	}
 	s.mu.Unlock()
+	v, err, _ := s.group.Do("rows/"+strconv.FormatInt(houseID, 10)+"/"+stamp, func() (any, error) {
+		rows, err := s.loadRows(context.WithoutCancel(ctx), houseID)
+		if err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		if s.cache == nil {
+			s.cache = map[int64]cachedList{}
+		}
+		s.cache[houseID] = cachedList{stamp: stamp, rows: rows}
+		s.mu.Unlock()
+		return rows, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return v.([]ItemRow), nil
+}
 
+// loadRows builds a house's browse rows from its latest snapshots and daily rollup.
+func (s *Server) loadRows(ctx context.Context, houseID int64) ([]ItemRow, error) {
 	now := time.Now()
 	cur, err := statsAt(ctx, s.Store.DB, houseID, 0)
 	if err != nil {
@@ -325,12 +407,6 @@ func (s *Server) buildRows(ctx context.Context, houseID int64) ([]ItemRow, error
 		row.MarketGold = row.Fair * row.Available
 		rows = append(rows, row)
 	}
-	s.mu.Lock()
-	if s.cache == nil {
-		s.cache = map[int64]cachedList{}
-	}
-	s.cache[houseID] = cachedList{stamp: stamp, rows: rows}
-	s.mu.Unlock()
 	return rows, nil
 }
 
