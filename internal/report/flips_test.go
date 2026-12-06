@@ -498,3 +498,45 @@ func TestMinimumDepositPerAuction(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 }
+
+func TestCapUnitsKeepsWholeLotsWithMostGoldPerUnit(t *testing.T) {
+	// Most gold first, as PlanFlips sorts: the big lot earns the most but 600 units won't fit.
+	flips := []Flip{
+		{Name: "Blue Dye", BuyUnits: 600, Expected: g(3.4)},
+		{Name: "Dark Iron Bomb", BuyUnits: 11, Expected: g(3.0)},
+		{Name: "Linen Bandage", BuyUnits: 150, Expected: g(1.2)},
+		{Name: "Fishing Pole", BuyUnits: 4, Expected: g(1.5)},
+	}
+	got := capUnits(flips, 200)
+	var names []string
+	var units int64
+	for _, f := range got {
+		names = append(names, f.Name)
+		units += f.BuyUnits
+	}
+	// Bomb (0.27g/unit), Pole (0.375g/unit) and Bandage (0.008g/unit) fit in 165 units; Dye doesn't.
+	if units > 200 || len(got) != 3 || got[0].Name != "Dark Iron Bomb" || got[1].Name != "Linen Bandage" || got[2].Name != "Fishing Pole" {
+		t.Fatalf("want Bomb, Bandage, Pole in input order within 200 units; got %v (%d units)", names, units)
+	}
+	// A lot that doesn't fit is skipped, not trimmed, and smaller ones are still tried.
+	if got := capUnits(flips, 10); len(got) != 1 || got[0].Name != "Fishing Pole" {
+		t.Fatalf("10 units fits only the pole; got %+v", got)
+	}
+	if got := capUnits(flips, 3); len(got) != 0 {
+		t.Fatalf("nothing fits in 3 units; got %+v", got)
+	}
+}
+
+func TestMaxUnitsLimitsAPlan(t *testing.T) {
+	it := FlipItem{Item: 1, Name: "Mageweave Cloth", Houses: map[string]*FlipStat{
+		"horde": {Fair: g(9), Min: g(2), Sales: 400, SalesPerDay: 60, RobustPerDay: 300,
+			Book: []FlipLevel{{g(2), 2}, {g(9), 30}, {g(9.5), 20}}},
+	}}
+	in := &FlipInputs{Houses: []FlipHouse{horde, bw, ally}, Items: []FlipItem{it}}
+	if f, _, _ := PlanFlips(in, FlipOptions{Gold: g(40), MaxUnits: 5}); len(f) != 1 {
+		t.Fatalf("the 2-unit lot fits a 5-unit cap: %+v", f)
+	}
+	if f, _, _ := PlanFlips(in, FlipOptions{Gold: g(40), MaxUnits: 1}); len(f) != 0 {
+		t.Fatalf("the 2-unit lot is over a 1-unit cap: %+v", f)
+	}
+}

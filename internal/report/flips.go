@@ -521,6 +521,9 @@ type FlipOptions struct {
 	// SellBlackwater allows reselling on Blackwater (from the style).
 	SellBlackwater bool
 	Limit          int
+	// MaxUnits caps the units you carry in one plan (0: no cap). A capped plan ranks flips by
+	// expected profit per unit and keeps whole lots, so what is shown fits in the bags.
+	MaxUnits int64
 	// Horde → Blackwater without Blackwater's own evidence: the Alliance must buy it fast and
 	// pay more at home.
 	AllyEdge    float64 // your Blackwater price must be this much under Alliance's, default 0.05
@@ -704,10 +707,41 @@ func PlanFlips(in *FlipInputs, o FlipOptions) ([]Flip, map[string]*FlipFunnel, i
 		}
 		return flips[i].ProfitPerDay > flips[j].ProfitPerDay
 	})
+	if o.MaxUnits > 0 {
+		flips = capUnits(flips, o.MaxUnits)
+	}
 	if o.Limit > 0 && len(flips) > o.Limit {
 		flips = flips[:o.Limit]
 	}
 	return flips, funnel, o.Gold
+}
+
+// capUnits keeps the flips worth the most gold per unit carried while their lots (whole, never
+// trimmed: a trimmed lot's price and proof were judged at its full size) fit in maxUnits. A lot
+// too big for what is left is skipped and smaller ones are tried; the result is in the same
+// order as the input, most gold first.
+func capUnits(flips []Flip, maxUnits int64) []Flip {
+	order := make([]int, len(flips))
+	for i := range order {
+		order[i] = i
+	}
+	perUnit := func(f Flip) float64 { return float64(f.Expected) / float64(max(1, f.BuyUnits)) }
+	sort.SliceStable(order, func(a, b int) bool { return perUnit(flips[order[a]]) > perUnit(flips[order[b]]) })
+	keep := make([]bool, len(flips))
+	left := maxUnits
+	for _, i := range order {
+		if flips[i].BuyUnits <= left {
+			keep[i] = true
+			left -= flips[i].BuyUnits
+		}
+	}
+	out := make([]Flip, 0, len(flips))
+	for i, f := range flips {
+		if keep[i] {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // nearSupply counts units listed in book within competeBand of price, skipping the cheapest

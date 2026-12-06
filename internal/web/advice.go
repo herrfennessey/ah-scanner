@@ -60,13 +60,13 @@ func (s *Server) flipInputs(ctx context.Context) (*report.FlipInputs, error) {
 	return v.(*report.FlipInputs), nil
 }
 
-func (s *Server) flips(ctx context.Context, gold int64, style string, limit int) (*flipsResult, error) {
+func (s *Server) flips(ctx context.Context, gold int64, style string, limit int, maxUnits int64) (*flipsResult, error) {
 	in, err := s.flipInputs(ctx)
 	if err != nil {
 		return nil, err
 	}
 	r := report.ParseStyle(style)
-	f, funnel, gold := report.PlanFlips(in, report.FlipOptions{Gold: gold, Style: r, Limit: limit})
+	f, funnel, gold := report.PlanFlips(in, report.FlipOptions{Gold: gold, Style: r, Limit: limit, MaxUnits: maxUnits})
 	if f == nil {
 		f = []report.Flip{}
 	}
@@ -99,7 +99,8 @@ func (s *Server) apiFlips(w http.ResponseWriter, r *http.Request) {
 		limit = 15
 	}
 	start := time.Now()
-	res, err := s.flips(r.Context(), int64(gold*10000), styleParam(r), max(1, min(limit, 100)))
+	maxUnits, _ := strconv.ParseInt(r.URL.Query().Get("max_units"), 10, 64)
+	res, err := s.flips(r.Context(), int64(gold*10000), styleParam(r), max(1, min(limit, 100)), max(0, maxUnits))
 	if err != nil {
 		fail(w, 503, err)
 		return
