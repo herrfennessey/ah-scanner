@@ -789,6 +789,13 @@ function renderFlips() {
           </div>
           <small id="gold-note"></small>
         </div>
+        <div class="gold-control">
+          <label for="units-num">Most you'll carry</label>
+          <div class="gold-row">
+            <span class="gold-input"><input id="units-num" inputmode="numeric" placeholder="no cap" value="${store.get("maxUnits", 0) || ""}"><span>units</span></span>
+          </div>
+          <small id="units-note">Whole lots, best gold per unit first.</small>
+        </div>
         <div class="risk-control" role="radiogroup" aria-label="How you trade">
           <span class="risk-label">How you trade</span>
           <div class="risk-seg">${Object.entries(STYLE).map(([k, r]) => `<button type="button" role="radio" data-style="${k}" aria-checked="${k === style}">${r.label}</button>`).join("")}</div>
@@ -831,6 +838,11 @@ function renderFlips() {
   };
   range.addEventListener("input", () => set(toGold(+range.value), "range"));
   num.addEventListener("input", () => { const v = parseFloat(num.value); if (v > 0) set(v, "num"); });
+  $("#units-num").addEventListener("input", (e) => {
+    const n = Math.max(0, Math.floor(parseFloat(e.target.value) || 0));
+    store.set("maxUnits", n);
+    refresh();
+  });
   document.querySelectorAll("[data-style]").forEach((b) => b.addEventListener("click", () => {
     style = b.dataset.style;
     store.set("style", style);
@@ -891,7 +903,7 @@ async function loadFlips(gold, style, fromScan = false) {
   const seq = ++flipsSeq;
   if (!fromScan) live.want = { gold, style };
   let r;
-  try { r = await api(`/api/flips?gold=${gold}&style=${style}&limit=30`); }
+  try { r = await api(`/api/flips?gold=${gold}&style=${style}&limit=30&max_units=${store.get("maxUnits", 0) || 0}`); }
   catch (err) {
     const out = $("#flips-out");
     if (out && seq === flipsSeq) out.innerHTML = emptyState("No flips yet", esc(err.message));

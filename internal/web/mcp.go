@@ -317,6 +317,8 @@ type FlipsIn struct {
 	Style string  `json:"style,omitempty" jsonschema:"active (checks about hourly), casual (default: 4-5 times a day; regular is accepted too) or away (back once or twice a day; holds only)"`
 	Risk  string  `json:"risk,omitempty" jsonschema:"deprecated, use style: low, medium or high map to away, casual or active"`
 	Limit int     `json:"limit,omitempty" jsonschema:"default 15, max 50"`
+	// MaxUnits caps how many units the plan asks you to carry; whole lots are kept, best gold per unit first.
+	MaxUnits int64 `json:"max_units,omitempty" jsonschema:"most units the player will carry in one trip (default: no cap); keeps whole lots with the most gold per unit"`
 }
 
 func (s *Server) toolFlips(ctx context.Context, _ *mcp.CallToolRequest, in FlipsIn) (*mcp.CallToolResult, *flipsResult, error) {
@@ -324,7 +326,7 @@ func (s *Server) toolFlips(ctx context.Context, _ *mcp.CallToolRequest, in Flips
 	if style == "" {
 		style = in.Risk // the old parameter, still accepted like ?risk= on /api/flips
 	}
-	res, err := s.flips(ctx, int64(in.Gold*10000), style, clampLimit(in.Limit, 15, 50))
+	res, err := s.flips(ctx, int64(in.Gold*10000), style, clampLimit(in.Limit, 15, 50), max(0, in.MaxUnits))
 	return nil, res, err
 }
 
