@@ -1,7 +1,13 @@
 package report
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/herrfennessey/ah-scanner/internal/rollup"
@@ -195,4 +201,136 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 		}
 	}
 	return out, nil
+}
+
+// AddonVersion is the format of the addon's data file.
+const AddonVersion = 1
+
+// addonHours is how far ahead each schedule runs.
+const addonHours = 48
+
+// AddonParams tunes the sell/hold schedule.
+type AddonParams struct {
+	Tolerance float64 // a block is "sell" when its usual price is within this of the best block's
+	MinEvents int     // sale events a house needs in the window to be advised on
+	LowPrice  float64 // the current hour holds when the floor is under LowPrice × the block's usual...
+	Surge     float64 // ...and more than Surge × the usual units are listed
+}
+
+// DefaultAddonParams are the shipped settings.
+func DefaultAddonParams() AddonParams {
+	return AddonParams{Tolerance: 0.03, MinEvents: 10, LowPrice: 0.8, Surge: 1.5}
+}
+
+// AddonHouse is what the addon needs for one item on one house.
+type AddonHouse struct {
+	Floor, Deposit int64  // copper per unit; Deposit for a 24 h listing
+	Window         int64  // seconds a flip may be held before selling regardless
+	Sched          string // addonHours chars, 'S' or 'H'; hour i starts at Start + i·3600
+}
+
+// AddonItem is one item: the house it sells best on and the advice per house.
+type AddonItem struct {
+	Best   int64
+	Houses map[int64]AddonHouse
+}
+
+// AddonData is the whole file the addon reads.
+type AddonData struct {
+	Generated, Start int64
+	Cut              map[int64]float64
+	Items            map[int64]AddonItem
+}
+
+// addonWindow is how long a flip may be held: 12 h plus twice the median time a sold listing took,
+// capped at 7 days; 72 h with no sales to go by.
+func addonWindow(medianSellSecs int64) int64 {
+	if medianSellSecs <= 0 {
+		return 72 * 3600
+	}
+	return min(max(12*3600+2*medianSellSecs, 12*3600), 7*86400)
+}
+
+// PlanAddon turns the stats into per-item advice (pure: no DB).
+func PlanAddon(stats []AddonStats, houses []FlipHouse, depositRate float64, p AddonParams, now time.Time) *AddonData {
+	start := now.Truncate(time.Hour).Unix()
+	d := &AddonData{Generated: now.Unix(), Start: start, Cut: map[int64]float64{}, Items: map[int64]AddonItem{}}
+	byID := map[int64]FlipHouse{}
+	for _, h := range houses {
+		if h.ViewOnly || !h.Tracked {
+			continue
+		}
+		byID[h.ID] = h
+		d.Cut[h.ID] = h.Cut
+	}
+	bestNet := map[int64]float64{}
+	for _, s := range stats {
+		h, ok := byID[s.House]
+		if !ok || s.SaleEvents < p.MinEvents {
+			continue
+		}
+		var maxTyp int64
+		for _, v := range s.TypFloor {
+			maxTyp = max(maxTyp, v)
+		}
+		if maxTyp == 0 {
+			continue
+		}
+		mult := h.DepositMult
+		if mult == 0 {
+			mult = 1
+		}
+		dep := int64(math.Round(3 * float64(s.SellPrice) * depositRate * mult))
+		sched := make([]byte, addonHours)
+		for i := range sched {
+			b := addonBlock(start + int64(i)*3600)
+			sched[i] = 'H'
+			if s.TypFloor[b] > 0 && s.SoldPerDay[b] > 0 && float64(s.TypFloor[b]) >= (1-p.Tolerance)*float64(maxTyp) {
+				sched[i] = 'S'
+			}
+		}
+		if b := addonBlock(start); s.Floor > 0 && s.TypFloor[b] > 0 && s.TypListed[b] > 0 &&
+			float64(s.Floor) < p.LowPrice*float64(s.TypFloor[b]) && float64(s.Listed) > p.Surge*float64(s.TypListed[b]) {
+			sched[0] = 'H'
+		}
+		it, ok := d.Items[s.Item]
+		if !ok {
+			it = AddonItem{Houses: map[int64]AddonHouse{}}
+		}
+		it.Houses[s.House] = AddonHouse{Floor: s.Floor, Deposit: dep, Window: addonWindow(s.MedianSellSecs), Sched: string(sched)}
+		net := float64(maxTyp)*(1-h.Cut) - float64(dep)
+		if prev, seen := bestNet[s.Item]; !seen || net > prev || (net == prev && s.House == 113) {
+			it.Best, bestNet[s.Item] = s.House, net
+		}
+		d.Items[s.Item] = it
+	}
+	return d
+}
+
+// Lua renders the data as the addon's Data.lua (items sorted by id, so the output is stable).
+func (d *AddonData) Lua() []byte {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "AHC_DATA = {\nv=%d,\ngenerated=%d,\nstart=%d,\ncut={", AddonVersion, d.Generated, d.Start)
+	hs := slices.Sorted(maps.Keys(d.Cut))
+	for i, h := range hs {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, "[%d]=%s", h, strconv.FormatFloat(d.Cut[h], 'f', -1, 64))
+	}
+	b.WriteString("},\nitems={\n")
+	for _, id := range slices.Sorted(maps.Keys(d.Items)) {
+		it := d.Items[id]
+		fmt.Fprintf(&b, "[%d]={best=%d,h={", id, it.Best)
+		for i, h := range slices.Sorted(maps.Keys(it.Houses)) {
+			x := it.Houses[h]
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, "[%d]={f=%d,d=%d,w=%d,s=%q}", h, x.Floor, x.Deposit, x.Window, x.Sched)
+		}
+		b.WriteString("}},\n")
+	}
+	b.WriteString("},\n}\n")
+	return b.Bytes()
 }

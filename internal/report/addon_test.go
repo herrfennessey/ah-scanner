@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,5 +69,132 @@ func TestAddonStatsBucketsByBerlinBlock(t *testing.T) {
 	}
 	if s.SaleEvents < 10 {
 		t.Errorf("SaleEvents = %d, want >= 10", s.SaleEvents)
+	}
+}
+
+func addonTestStats(item, house int64) AddonStats {
+	s := AddonStats{Item: item, House: house, SaleEvents: 50, SellPrice: 500, Floor: 1000, Listed: 100}
+	for b := 0; b < addonBlocks; b++ {
+		s.TypFloor[b], s.TypListed[b], s.SoldPerDay[b] = 900, 100, 50
+	}
+	s.TypFloor[3] = 1000
+	return s
+}
+
+var addonTestHouses = []FlipHouse{{ID: 113, Faction: "horde", Cut: 0.05, Tracked: true},
+	{ID: 116, Faction: "blackwater", Cut: 0.15, DepositMult: 5, Tracked: true}}
+
+func berlinAt(hour int) time.Time {
+	return time.Date(2026, 12, 7, hour, 20, 0, 0, rollup.Berlin)
+}
+
+func TestAddonScheduleFollowsBestBlocks(t *testing.T) {
+	now := berlinAt(1)
+	d := PlanAddon([]AddonStats{addonTestStats(1, 113)}, addonTestHouses, 0.2, DefaultAddonParams(), now)
+	if d.Start != now.Truncate(time.Hour).Unix() {
+		t.Fatalf("Start = %d, want the hour of now", d.Start)
+	}
+	s := d.Items[1].Houses[113].Sched
+	if len(s) != 48 {
+		t.Fatalf("len(Sched) = %d, want 48", len(s))
+	}
+	for i := 0; i < 48; i++ {
+		want := byte('H')
+		if addonBlock(d.Start+int64(i)*3600) == 3 {
+			want = 'S'
+		}
+		if s[i] != want {
+			t.Errorf("hour %d (Berlin block %d) = %c, want %c", i, addonBlock(d.Start+int64(i)*3600), s[i], want)
+		}
+	}
+	for i := 0; i+24 <= 48; i++ {
+		if !strings.Contains(s[i:i+24], "S") {
+			t.Errorf("no S in hours %d..%d", i, i+23)
+		}
+	}
+}
+
+func TestAddonCurrentHourHoldsOnSupplySurge(t *testing.T) {
+	st := addonTestStats(1, 113)
+	st.Floor, st.Listed = 700, 200 // 30% under the block's usual price, 2× the usual supply
+	d := PlanAddon([]AddonStats{st}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(10))
+	s := d.Items[1].Houses[113].Sched
+	if s[0] != 'H' {
+		t.Errorf("Sched[0] = %c, want H during a supply surge", s[0])
+	}
+	if s[1] != 'S' {
+		t.Errorf("Sched[1] = %c, want S (the surge only overrides the current hour)", s[1])
+	}
+}
+
+func TestAddonWindowFromSellTime(t *testing.T) {
+	for _, c := range []struct{ secs, want int64 }{{3600, 50400}, {0, 259200}, {10 * 86400, 604800}, {60, 43320}} {
+		st := addonTestStats(1, 113)
+		st.MedianSellSecs = c.secs
+		d := PlanAddon([]AddonStats{st}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
+		if got := d.Items[1].Houses[113].Window; got != c.want {
+			t.Errorf("MedianSellSecs %d: Window = %d, want %d", c.secs, got, c.want)
+		}
+	}
+}
+
+func TestAddonDeposit24h(t *testing.T) {
+	d := PlanAddon([]AddonStats{addonTestStats(1, 113), addonTestStats(1, 116)}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
+	if got := d.Items[1].Houses[116].Deposit; got != 1500 {
+		t.Errorf("Blackwater deposit = %d, want 1500 (3 × 500 × 0.2 × 5)", got)
+	}
+	if got := d.Items[1].Houses[113].Deposit; got != 300 {
+		t.Errorf("Horde deposit = %d, want 300", got)
+	}
+}
+
+func TestAddonBestHouse(t *testing.T) {
+	p := DefaultAddonParams()
+	// Same prices: Horde nets more (lower cut and deposit).
+	d := PlanAddon([]AddonStats{addonTestStats(1, 113), addonTestStats(1, 116)}, addonTestHouses, 0.2, p, berlinAt(1))
+	if d.Items[1].Best != 113 {
+		t.Errorf("Best = %d, want 113", d.Items[1].Best)
+	}
+	// Blackwater pays 4×: it wins despite its 15% cut and 5× deposit.
+	bw := addonTestStats(2, 116)
+	for b := range bw.TypFloor {
+		bw.TypFloor[b] *= 4
+	}
+	d = PlanAddon([]AddonStats{addonTestStats(2, 113), bw}, addonTestHouses, 0.2, p, berlinAt(1))
+	if d.Items[2].Best != 116 {
+		t.Errorf("Best = %d, want 116", d.Items[2].Best)
+	}
+	// An exact tie goes to Horde.
+	tie := addonTestStats(3, 116)
+	horde := addonTestStats(3, 113)
+	hs := []FlipHouse{{ID: 113, Cut: 0.05, Tracked: true}, {ID: 116, Cut: 0.05, Tracked: true}}
+	d = PlanAddon([]AddonStats{tie, horde}, hs, 0.2, p, berlinAt(1))
+	if d.Items[3].Best != 113 {
+		t.Errorf("tie: Best = %d, want 113", d.Items[3].Best)
+	}
+	// Too few sales on a house drops that house; none left drops the item.
+	thin := addonTestStats(4, 116)
+	thin.SaleEvents = p.MinEvents - 1
+	d = PlanAddon([]AddonStats{addonTestStats(4, 113), thin}, addonTestHouses, 0.2, p, berlinAt(1))
+	if _, ok := d.Items[4].Houses[116]; ok {
+		t.Errorf("thin Blackwater kept: %+v", d.Items[4])
+	}
+	d = PlanAddon([]AddonStats{thin}, addonTestHouses, 0.2, p, berlinAt(1))
+	if _, ok := d.Items[4]; ok {
+		t.Errorf("item with no house left kept: %+v", d.Items[4])
+	}
+}
+
+func TestAddonLuaShape(t *testing.T) {
+	d := PlanAddon([]AddonStats{addonTestStats(8170, 113)}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
+	lua := string(d.Lua())
+	for _, want := range []string{"AHC_DATA = {", "v=1,", fmt.Sprintf("generated=%d,", d.Generated), fmt.Sprintf("start=%d,", d.Start),
+		"cut={[113]=0.05,[116]=0.15},", "[8170]={best=113,h={[113]={f=1000,d=300,w=259200,s=\""} {
+		if !strings.Contains(lua, want) {
+			t.Errorf("Lua lacks %q:\n%s", want, lua)
+		}
+	}
+	if !strings.HasSuffix(strings.TrimSpace(lua), "}") {
+		t.Errorf("Lua doesn't end with }: %q", lua[len(lua)-20:])
 	}
 }
