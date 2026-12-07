@@ -188,7 +188,7 @@ func TestAddonBestHouse(t *testing.T) {
 func TestAddonLuaShape(t *testing.T) {
 	d := PlanAddon([]AddonStats{addonTestStats(8170, 113)}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
 	lua := string(d.Lua())
-	for _, want := range []string{"AHC_DATA = {", "v=1,", fmt.Sprintf("generated=%d,", d.Generated), fmt.Sprintf("start=%d,", d.Start),
+	for _, want := range []string{"AHC_DATA = {", "v=2,", fmt.Sprintf("generated=%d,", d.Generated), fmt.Sprintf("start=%d,", d.Start),
 		"cut={[113]=0.05,[116]=0.15},", "[8170]={best=113,h={[113]={f=1000,d=300,w=259200,s=\""} {
 		if !strings.Contains(lua, want) {
 			t.Errorf("Lua lacks %q:\n%s", want, lua)
@@ -262,5 +262,31 @@ func TestAddonToleranceOnlyForBusyCommodities(t *testing.T) {
 	}
 	if s := d.Items[3].Houses[113].Sched; s == strings.Repeat("S", 48) {
 		t.Errorf("busy commodity Sched = %s, want the tolerance to hold some hours", s)
+	}
+}
+
+func TestAddonLuaDeals(t *testing.T) {
+	d := PlanAddon([]AddonStats{addonTestStats(8170, 113)}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
+	d.MinProfit = 10000
+	d.Deals = map[int64]AddonDeal{8170: {Name: "Rugged Leather", Buy: map[int64]AddonDealHouse{
+		113: {MaxBuy: 900, Cap: 40, SellAt: 1200, Net: 1100, SellHouse: 113, Play: "hold"}}}}
+	want := "},\nminprofit=10000,\ndeals={\n[8170]={nm=\"Rugged Leather\",b={[113]={u=900,n=40,s=1200,h=113,e=1100,p=\"hold\"}}},\n},\n}\n"
+	if lua := string(d.Lua()); !strings.HasSuffix(lua, want) {
+		t.Errorf("Lua ends\n%s\nwant suffix\n%s", lua[max(0, len(lua)-200):], want)
+	}
+}
+
+func TestBuildAddonDataIncludesDeals(t *testing.T) {
+	st, now := dealTestStore(t)
+	d, err := BuildAddonData(context.Background(), st, dealTestHouses, 0.2, 0.25, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.MinProfit != 10000 {
+		t.Errorf("MinProfit = %d", d.MinProfit)
+	}
+	dl, ok := d.Deals[7]
+	if !ok || dl.Name != "Widget" || dl.Buy[113].MaxBuy <= 0 || dl.Buy[113].SellHouse != 113 {
+		t.Fatalf("deals %+v", d.Deals)
 	}
 }

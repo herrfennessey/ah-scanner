@@ -205,7 +205,7 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 }
 
 // AddonVersion is the format of the addon's data file.
-const AddonVersion = 1
+const AddonVersion = 2
 
 // addonHours is how far ahead each schedule runs.
 const addonHours = 48
@@ -247,12 +247,30 @@ type AddonItem struct {
 	Houses map[int64]AddonHouse
 }
 
+// AddonDealHouse is the deal limit for buying an item on one house (see DealLimit).
+type AddonDealHouse struct {
+	MaxBuy, Cap, SellAt, Net, SellHouse int64
+	Play                                string
+}
+
+// AddonDeal is an item's deal limits, by the house it is bought on.
+type AddonDeal struct {
+	Name string
+	Buy  map[int64]AddonDealHouse
+}
+
 // AddonData is the whole file the addon reads.
 type AddonData struct {
 	Generated, Start int64
 	Cut              map[int64]float64
 	Items            map[int64]AddonItem
+	// MinProfit is the least a suggested deal must make, in copper; Deals by item.
+	MinProfit int64
+	Deals     map[int64]AddonDeal
 }
+
+// addonMinProfit: Dave's floor for a deal worth showing, 1g.
+const addonMinProfit = 10000
 
 // addonWindow is how long a flip may be held: 12 h plus twice the median time a sold listing took,
 // capped at 7 days; 72 h with no sales to go by.
@@ -354,6 +372,19 @@ func (d *AddonData) Lua() []byte {
 		}
 		b.WriteString("}},\n")
 	}
+	fmt.Fprintf(&b, "},\nminprofit=%d,\ndeals={\n", d.MinProfit)
+	for _, id := range slices.Sorted(maps.Keys(d.Deals)) {
+		dl := d.Deals[id]
+		fmt.Fprintf(&b, "[%d]={nm=%q,b={", id, dl.Name)
+		for i, h := range slices.Sorted(maps.Keys(dl.Buy)) {
+			x := dl.Buy[h]
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, "[%d]={u=%d,n=%d,s=%d,h=%d,e=%d,p=%q}", h, x.MaxBuy, x.Cap, x.SellAt, x.SellHouse, x.Net, x.Play)
+		}
+		b.WriteString("}},\n")
+	}
 	b.WriteString("},\n}\n")
 	return b.Bytes()
 }
@@ -367,7 +398,22 @@ func BuildAddonData(ctx context.Context, st *store.Store, houses []FlipHouse, de
 	if err != nil {
 		return nil, err
 	}
-	return PlanAddon(stats, houses, depositRate, DefaultAddonParams(), now), nil
+	d := PlanAddon(stats, houses, depositRate, DefaultAddonParams(), now)
+	in, err := BuildDealInputs(ctx, st, houses, depositRate, now)
+	if err != nil {
+		return nil, err
+	}
+	d.MinProfit = addonMinProfit
+	d.Deals = map[int64]AddonDeal{}
+	for _, l := range PlanDeals(in, FlipOptions{Style: StyleCasual}) {
+		dl := d.Deals[l.Item]
+		if dl.Buy == nil {
+			dl = AddonDeal{Name: l.Name, Buy: map[int64]AddonDealHouse{}}
+		}
+		dl.Buy[l.BuyHouse] = AddonDealHouse{MaxBuy: l.MaxBuy, Cap: l.Cap, SellAt: l.SellAt, Net: l.Net, SellHouse: l.SellHouse, Play: string(l.Play)}
+		d.Deals[l.Item] = dl
+	}
+	return d, nil
 }
 
 // RebuildAddonCache recomputes the addon file on a copy of the database (serve -rebuild), as of

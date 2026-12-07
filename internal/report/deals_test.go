@@ -12,8 +12,8 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/store"
 )
 
-// dealTestStore: item 7 always listed at 10s on Horde, selling 2 an hour for 30 hours. Never 15%
-// under its value, so the flip inputs skip it; the deal inputs must not.
+// dealTestStore: item 7 always listed at 10s on Horde (70 units, 12 left), selling 2 an hour for
+// 30 hours. Never 15% under its value, so the flip inputs skip it; the deal inputs must not.
 func dealTestStore(t *testing.T) (*store.Store, time.Time) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "ahc.db"))
@@ -27,7 +27,7 @@ func dealTestStore(t *testing.T) (*store.Store, time.Time) {
 	const scans = 30
 	t0 := time.Now().Add(-scans * time.Hour).Unix()
 	for i := 0; i < scans; i++ {
-		cur := []listing.Listing{{AuctionID: 1, ItemID: 7, Quantity: int64(100 - 2*i), UnitPrice: 1000, TimeLeft: listing.VeryLong}}
+		cur := []listing.Listing{{AuctionID: 1, ItemID: 7, Quantity: int64(70 - 2*i), UnitPrice: 1000, TimeLeft: listing.VeryLong}}
 		sn := store.Snapshot{HouseID: 113, Kind: listing.Commodity, FetchedAt: t0 + int64(i)*3600, SHA256: fmt.Sprint(i)}
 		if _, err := st.ApplySnapshot(ctx, sn, cur); err != nil {
 			t.Fatal(err)
