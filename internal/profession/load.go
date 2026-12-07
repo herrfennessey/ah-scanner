@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/herrfennessey/ah-scanner/internal/report"
@@ -20,7 +21,7 @@ const volumeDays = 7
 // the database prices as of its own data. It returns houses with AsOf, Days and Partial set.
 func Load(ctx context.Context, db *sql.DB, p Profession, mats int64, houses []HouseInfo, now time.Time) (*Market, []HouseInfo, error) {
 	m := &Market{Now: now.Unix(), Mats: map[int64][]supply.Level{}, Products: map[int64]map[int64]*ProductHouse{},
-		Vendor: map[int64]int64{}, BoP: map[int64]bool{}, Names: map[int64]string{}}
+		Vendor: map[int64]int64{}, BoP: map[int64]bool{}, Names: map[int64]string{}, Info: map[int64]supply.ItemInfo{}}
 	reagentSet, productSet, allSet := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
 	for _, r := range p.Recipes {
 		productSet[r.Item], allSet[r.Item] = true, true
@@ -44,117 +45,129 @@ func Load(ctx context.Context, db *sql.DB, p Profession, mats int64, houses []Ho
 		return nil, nil, fmt.Errorf("reagent books: %w", err)
 	}
 
-	if err := each(ctx, db, `SELECT id, COALESCE(name,''), COALESCE(sell_price,0), COALESCE(json_extract(tooltip,'$.binding.type'),'')
+	if err := each(ctx, db, `SELECT id, COALESCE(name,''), COALESCE(sell_price,0), COALESCE(json_extract(tooltip,'$.binding.type'),''), COALESCE(icon,''), COALESCE(quality,1)
 		FROM item WHERE id IN (SELECT value FROM json_each(?))`, []any{all}, func(r *sql.Rows) error {
 		var id, sell int64
-		var name, bind string
-		if err := r.Scan(&id, &name, &sell, &bind); err != nil {
+		var name, bind, icon string
+		var quality int
+		if err := r.Scan(&id, &name, &sell, &bind, &icon, &quality); err != nil {
 			return err
 		}
 		m.Names[id], m.Vendor[id], m.BoP[id] = name, sell, bind == "ON_ACQUIRE"
+		m.Info[id] = supply.ItemInfo{Name: name, Icon: icon, Quality: quality}
 		return nil
 	}); err != nil {
 		return nil, nil, fmt.Errorf("items: %w", err)
 	}
 
 	out := make([]HouseInfo, len(houses))
-	since := m.Now - volumeDays*86400
+	got := make([]map[int64]*ProductHouse, len(houses))
+	errs := make([]error, len(houses))
+	var wg sync.WaitGroup
 	for i, h := range houses {
-		ph := func(item int64) *ProductHouse {
-			byHouse := m.Products[item]
-			if byHouse == nil {
-				byHouse = map[int64]*ProductHouse{}
-				m.Products[item] = byHouse
-			}
-			if byHouse[h.ID] == nil {
-				byHouse[h.ID] = &ProductHouse{}
-			}
-			return byHouse[h.ID]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got[i], out[i], errs[i] = loadHouse(ctx, db, h, productSet, products, m.Now, now)
+		}()
+	}
+	wg.Wait()
+	for i, h := range out {
+		if errs[i] != nil {
+			return nil, nil, errs[i]
 		}
-		var asOf sql.NullInt64
-		if err := db.QueryRowContext(ctx, `SELECT MAX(fetched_at) FROM snapshot WHERE house_id=?`, h.ID).Scan(&asOf); err != nil {
-			return nil, nil, err
+		for item, x := range got[i] {
+			if m.Products[item] == nil {
+				m.Products[item] = map[int64]*ProductHouse{}
+			}
+			m.Products[item][h.ID] = x
 		}
-		h.AsOf = asOf.Int64
+	}
+	return m, out, nil
+}
 
-		daily, w, err := report.LoadDaily(ctx, db, h.ID, volumeDays, now)
-		if err != nil {
-			return nil, nil, fmt.Errorf("daily %d: %w", h.ID, err)
+// loadHouse reads one house's products: daily volume, purchases and open listings.
+func loadHouse(ctx context.Context, db *sql.DB, h HouseInfo, productSet map[int64]bool, products string, end int64, now time.Time) (map[int64]*ProductHouse, HouseInfo, error) {
+	got := map[int64]*ProductHouse{}
+	since := end - volumeDays*86400
+	ph := func(item int64) *ProductHouse {
+		if got[item] == nil {
+			got[item] = &ProductHouse{}
 		}
-		h.Days, h.Partial = w.Days, w.Partial
-		for k, d := range daily {
-			if !productSet[k.Item] {
-				continue
-			}
-			x := ph(k.Item)
-			x.Seen = true
-			x.SoldLo += d.SoldLo
-			x.SoldEst += d.SoldEst
-			x.SoldHi += d.SoldHi
-			if k.Variant == "" {
-				x.BlankLo += d.SoldLo
-			} else if d.SoldLo > 0 {
-				if x.Variants == nil {
-					x.Variants = map[string]float64{}
-				}
-				x.Variants[k.Variant] += d.SoldLo
-			}
-		}
+		return got[item]
+	}
+	var asOf sql.NullInt64
+	if err := db.QueryRowContext(ctx, `SELECT MAX(fetched_at) FROM snapshot WHERE house_id=?`, h.ID).Scan(&asOf); err != nil {
+		return nil, h, err
+	}
+	h.AsOf = asOf.Int64
 
-		// Purchases as the tracker classified them: partial commodity buys and closures it called
-		// sold, as the flip evidence reads them.
-		if err := each(ctx, db, `SELECT item_id, ts, units, unit_price FROM sale_event
+	daily, w, err := report.LoadDailyItems(ctx, db, h.ID, volumeDays, now, products)
+	if err != nil {
+		return nil, h, fmt.Errorf("daily %d: %w", h.ID, err)
+	}
+	h.Days, h.Partial = w.Days, w.Partial
+	for k, d := range daily {
+		if !productSet[k.Item] {
+			continue
+		}
+		x := ph(k.Item)
+		x.Seen = true
+		if k.Variant == "" {
+			x.Closures += d.Ended
+		}
+		x.SoldLo += d.SoldLo
+		x.SoldEst += d.SoldEst
+		x.SoldHi += d.SoldHi
+		if k.Variant == "" {
+			x.BlankLo += d.SoldLo
+		} else if d.SoldLo > 0 {
+			if x.Variants == nil {
+				x.Variants = map[string]float64{}
+			}
+			x.Variants[k.Variant] += d.SoldLo
+		}
+	}
+
+	// Purchases as the tracker classified them: partial commodity buys and closures it called
+	// sold, as the flip evidence reads them.
+	if err := each(ctx, db, `SELECT item_id, unit_price, ts>?, COUNT(*), SUM(units) FROM (
+			SELECT item_id, ts, units, unit_price FROM sale_event
 				WHERE house_id=? AND ts>? AND ts<=? AND outcome='partial' AND variant='' AND item_id IN (SELECT value FROM json_each(?))
 			UNION ALL
 			SELECT item_id, closed_at, qty_last, unit_price FROM auction
-				WHERE house_id=? AND closed_at>? AND closed_at<=? AND outcome='sold' AND variant='' AND item_id IN (SELECT value FROM json_each(?))`,
-			[]any{h.ID, since, m.Now, products, h.ID, since, m.Now, products}, func(r *sql.Rows) error {
-				var id int64
-				var s Sale
-				if err := r.Scan(&id, &s.TS, &s.Units, &s.Price); err != nil {
-					return err
-				}
-				if s.Price > 0 && s.Units > 0 {
-					x := ph(id)
-					x.Sales = append(x.Sales, s)
-				}
-				return nil
-			}); err != nil {
-			return nil, nil, fmt.Errorf("sales %d: %w", h.ID, err)
-		}
-
-		if err := each(ctx, db, `SELECT item_id, unit_price, SUM(qty_last) FROM auction
-			WHERE house_id=? AND closed_at IS NULL AND unit_price>0 AND variant='' AND item_id IN (SELECT value FROM json_each(?))
-			GROUP BY item_id, unit_price ORDER BY item_id, unit_price`, []any{h.ID, products}, func(r *sql.Rows) error {
+				WHERE house_id=? AND closed_at>? AND closed_at<=? AND outcome='sold' AND variant='' AND item_id IN (SELECT value FROM json_each(?)))
+		WHERE unit_price>0 AND units>0 GROUP BY 1, 2, 3`,
+		[]any{end - 86400, h.ID, since, end, products, h.ID, since, end, products}, func(r *sql.Rows) error {
 			var id int64
-			var l supply.Level
-			if err := r.Scan(&id, &l.P, &l.Q); err != nil {
+			var s Sale
+			if err := r.Scan(&id, &s.Price, &s.Recent, &s.N, &s.Units); err != nil {
 				return err
 			}
 			x := ph(id)
-			x.Listed = append(x.Listed, l)
-			x.Seen = true
+			x.Sales = append(x.Sales, s)
 			return nil
 		}); err != nil {
-			return nil, nil, fmt.Errorf("listings %d: %w", h.ID, err)
-		}
-
-		if err := each(ctx, db, `SELECT item_id, COUNT(*) FROM auction
-			WHERE house_id=? AND closed_at>? AND closed_at<=? AND outcome IN ('sold','expired_or_sold') AND variant=''
-				AND item_id IN (SELECT value FROM json_each(?)) GROUP BY item_id`, []any{h.ID, since, m.Now, products}, func(r *sql.Rows) error {
-			var id, n int64
-			if err := r.Scan(&id, &n); err != nil {
-				return err
-			}
-			x := ph(id)
-			x.Closures, x.Seen = n, true
-			return nil
-		}); err != nil {
-			return nil, nil, fmt.Errorf("closures %d: %w", h.ID, err)
-		}
-		out[i] = h
+		return nil, h, fmt.Errorf("sales %d: %w", h.ID, err)
 	}
-	return m, out, nil
+
+	if err := each(ctx, db, `SELECT item_id, unit_price, SUM(qty_last) FROM auction
+		WHERE house_id=? AND closed_at IS NULL AND unit_price>0 AND variant='' AND item_id IN (SELECT value FROM json_each(?))
+		GROUP BY item_id, unit_price ORDER BY item_id, unit_price`, []any{h.ID, products}, func(r *sql.Rows) error {
+		var id int64
+		var l supply.Level
+		if err := r.Scan(&id, &l.P, &l.Q); err != nil {
+			return err
+		}
+		x := ph(id)
+		x.Listed = append(x.Listed, l)
+		x.Seen = true
+		return nil
+	}); err != nil {
+		return nil, h, fmt.Errorf("listings %d: %w", h.ID, err)
+	}
+
+	return got, h, nil
 }
 
 func ids(set map[int64]bool) string {

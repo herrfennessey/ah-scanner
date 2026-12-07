@@ -7,11 +7,13 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
-// Sale is one tracker-classified purchase of a product.
+// Sale is N tracker-classified purchases of a product at one unit price, in the last 24 hours
+// (Recent) or earlier in the window.
 type Sale struct {
-	TS    int64 `json:"ts"`
-	Price int64 `json:"price"` // per unit
-	Units int64 `json:"units"`
+	Price  int64 // per unit
+	Units  int64 // units bought across the N purchases
+	N      int64
+	Recent bool
 }
 
 // ProductHouse is what one house shows about a product: purchases and open listings of the plain
@@ -22,7 +24,7 @@ type ProductHouse struct {
 	BlankLo                 float64            // sold per day (tracker's lower bound), plain variant
 	SoldLo, SoldEst, SoldHi float64            // sold per day, all variants
 	Variants                map[string]float64 // suffixed variant → sold per day (lower bound)
-	Closures                int64              // auctions that closed in 7 days, sold or maybe sold
+	Closures                int64              // units that ended in the window, plain variant (sold or not)
 	Seen                    bool               // ever rolled up on this house
 }
 
@@ -46,6 +48,7 @@ type Market struct {
 	Vendor   map[int64]int64                   // vendor sell price per unit
 	BoP      map[int64]bool                    // binds on pickup
 	Names    map[int64]string
+	Info     map[int64]supply.ItemInfo // name, icon and quality for the page
 }
 
 // Opts sets the houses and the money rules.
@@ -151,24 +154,25 @@ func houseRow(rc Recipe, r Row, m *Market, h HouseInfo, o Opts) HouseRow {
 		hr.Floor = ph.Listed[0].P
 	}
 
-	var day, week []int64
+	var day, week []Sale
+	var nDay, nWeek int64
 	for _, s := range ph.Sales {
-		week = append(week, s.Price)
-		if s.TS > m.Now-86400 {
-			day = append(day, s.Price)
+		week, nWeek = append(week, s), nWeek+s.N
+		if s.Recent {
+			day, nDay = append(day, s), nDay+s.N
 		}
 		if hr.TargetPrice > 0 && s.Price >= hr.TargetPrice {
 			hr.SoldAtTarget7d += s.Units
-			if s.TS > m.Now-86400 {
+			if s.Recent {
 				hr.SoldAtTarget24h += s.Units
 			}
 		}
 	}
 	switch {
-	case len(day) >= minSales:
-		hr.List, hr.Samples, hr.Window = median(day), len(day), "24h"
-	case len(week) >= minSales:
-		hr.List, hr.Samples, hr.Window = median(week), len(week), "7d"
+	case nDay >= minSales:
+		hr.List, hr.Samples, hr.Window = median(day, nDay), int(nDay), "24h"
+	case nWeek >= minSales:
+		hr.List, hr.Samples, hr.Window = median(week, nWeek), int(nWeek), "7d"
 	}
 	for _, l := range ph.Listed {
 		if hr.List > 0 && l.P <= hr.List {
@@ -210,11 +214,18 @@ func houseRow(rc Recipe, r Row, m *Market, h HouseInfo, o Opts) HouseRow {
 	return hr
 }
 
-// median is the middle price, the upper one of an even count, as the item book's recent price.
-func median(p []int64) int64 {
-	s := append([]int64(nil), p...)
-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
-	return s[len(s)/2]
+// median is the middle price of n purchases, the upper one of an even count, as the item book's
+// recent price: each purchase counts once, whatever its size.
+func median(sales []Sale, n int64) int64 {
+	s := append([]Sale(nil), sales...)
+	sort.Slice(s, func(i, j int) bool { return s[i].Price < s[j].Price })
+	var c int64
+	for _, x := range s {
+		if c += x.N; c > n/2 {
+			return x.Price
+		}
+	}
+	return 0
 }
 
 func ceil(x float64) int64 { return int64(math.Ceil(x - 1e-9)) }

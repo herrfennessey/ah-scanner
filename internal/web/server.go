@@ -39,6 +39,7 @@ type Server struct {
 	cache      map[int64]cachedList
 	flipCache  *report.FlipInputs
 	houseCache cachedHouses
+	profCache  map[string]profCached // Professions page markets by profession, until the next scan
 	// One rebuild of a house's rows or the flip inputs at a time: an item page asks for every
 	// house at once, and each would otherwise rebuild the same rows on its own.
 	group singleflight.Group
@@ -70,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/supply", s.apiSupply)
 	mux.HandleFunc("GET /api/upgrades", s.apiUpgrades)
 	mux.HandleFunc("GET /api/upgrades/specs", s.apiUpgradeSpecs)
+	mux.HandleFunc("GET /api/professions", s.apiProfessions)
 	mcpH := s.mcpHandler()
 	for _, m := range []string{"POST", "GET", "DELETE"} {
 		mux.Handle(m+" /mcp", mcpH) // explicit methods: "/mcp" alone conflicts with "GET /"

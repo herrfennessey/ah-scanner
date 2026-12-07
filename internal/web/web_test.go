@@ -365,3 +365,50 @@ func TestSpecGroupsMergeTreesPerGroup(t *testing.T) {
 		t.Fatalf("resto group: %+v", resto)
 	}
 }
+
+func TestProfessionsAPI(t *testing.T) {
+	srv, _ := fixture(t, "")
+	get := func(path string, v any) int {
+		t.Helper()
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if v != nil {
+			json.NewDecoder(resp.Body).Decode(v)
+		}
+		return resp.StatusCode
+	}
+	var list []professionInfo
+	if c := get("/api/professions", &list); c != 200 || len(list) != 1 || list[0].Key != "leatherworking" || list[0].Recipes < 500 {
+		t.Fatalf("%d %+v", c, list)
+	}
+	var v struct {
+		Houses []struct {
+			ID int64 `json:"id"`
+		} `json:"houses"`
+		Rows []struct {
+			Item   int64 `json:"item"`
+			Houses []struct {
+				State string `json:"state"`
+			} `json:"houses"`
+		} `json:"rows"`
+		Target int64 `json:"target"`
+	}
+	if c := get("/api/professions?prof=leatherworking&target=100", &v); c != 200 {
+		t.Fatalf("status %d", c)
+	}
+	if len(v.Rows) != list[0].Recipes || len(v.Houses) != 2 || v.Houses[0].ID != 113 || v.Houses[1].ID != 116 || v.Target != 100 {
+		t.Fatalf("houses %+v target %d rows %d", v.Houses, v.Target, len(v.Rows))
+	}
+	if s := v.Rows[0].Houses[0].State; s != "no_data" {
+		t.Errorf("empty fixture should price nothing, got %s", s)
+	}
+	if c := get("/api/professions?prof=nope", nil); c != 404 {
+		t.Errorf("unknown profession: %d", c)
+	}
+	if c := get("/api/professions?prof=leatherworking&target=x", nil); c != 400 {
+		t.Errorf("bad target: %d", c)
+	}
+}

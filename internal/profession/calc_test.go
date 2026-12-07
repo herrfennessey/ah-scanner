@@ -39,7 +39,7 @@ func opts() Opts { return Opts{Houses: []HouseInfo{horde}, DepositRate: 0.2, Tar
 
 func TestRowPriced(t *testing.T) {
 	ph := &ProductHouse{Seen: true, Closures: 4, BlankLo: 4, SoldLo: 4, SoldEst: 6, SoldHi: 9,
-		Sales:  []Sale{{now - 100, 2000, 1}, {now - 200, 2100, 1}, {now - 300, 2200, 1}, {now - 400, 9000, 1}},
+		Sales:  []Sale{{Price: 2000, Units: 1, N: 1, Recent: true}, {Price: 2100, Units: 1, N: 1, Recent: true}, {Price: 2200, Units: 1, N: 1, Recent: true}, {Price: 9000, Units: 1, N: 1, Recent: true}},
 		Listed: []supply.Level{{P: 1900, Q: 2}, {P: 2500, Q: 3}, {P: 7000, Q: 1}}}
 	r, h := row(t, oneRecipe(1), market(ph), opts())
 	// 10×100 + 4×120 for the first reagent, walked through the book, plus 50.
@@ -65,7 +65,7 @@ func TestRowPriced(t *testing.T) {
 
 func TestRowWindowFallback(t *testing.T) {
 	ph := &ProductHouse{Seen: true, Closures: 5, BlankLo: 1, SoldLo: 1,
-		Sales: []Sale{{now - 100, 2000, 1}, {now - 200, 2000, 1}, {now - 3*86400, 3000, 1}, {now - 3*86400, 3000, 1}, {now - 3*86400, 3000, 1}}}
+		Sales: []Sale{{Price: 2000, Units: 1, N: 1, Recent: true}, {Price: 2000, Units: 1, N: 1, Recent: true}, {Price: 3000, Units: 1, N: 1, Recent: false}, {Price: 3000, Units: 1, N: 1, Recent: false}, {Price: 3000, Units: 1, N: 1, Recent: false}}}
 	_, h := row(t, oneRecipe(1), market(ph), opts())
 	if h.Window != "7d" || h.Samples != 5 || h.List != 3000 {
 		t.Errorf("%+v", h)
@@ -78,7 +78,7 @@ func TestRowWindowFallback(t *testing.T) {
 }
 
 func TestRowMaterialShort(t *testing.T) {
-	ph := &ProductHouse{Seen: true, Sales: []Sale{{now - 1, 2000, 1}, {now - 2, 2000, 1}, {now - 3, 2000, 1}}}
+	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 2000, Units: 1, N: 1, Recent: true}, {Price: 2000, Units: 1, N: 1, Recent: true}, {Price: 2000, Units: 1, N: 1, Recent: true}}}
 	m := market(ph)
 	m.Mats[1] = []supply.Level{{P: 100, Q: 5}}
 	r, h := row(t, oneRecipe(1), m, opts())
@@ -95,7 +95,7 @@ func TestRowMaterialShort(t *testing.T) {
 }
 
 func TestRowMultiOutput(t *testing.T) {
-	ph := &ProductHouse{Seen: true, Sales: []Sale{{now - 1, 1000, 1}, {now - 2, 1000, 1}, {now - 3, 1000, 1}}}
+	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}}}
 	m := market(ph)
 	m.Mats = map[int64][]supply.Level{1: {{P: 50, Q: 100}}, 2: {{P: 300, Q: 1}}} // 14×50 + 300 = 1000
 	_, h := row(t, oneRecipe(2), m, opts())
@@ -106,7 +106,7 @@ func TestRowMultiOutput(t *testing.T) {
 
 func TestRowVariable(t *testing.T) {
 	ph := &ProductHouse{Seen: true, SoldLo: 5, Variants: map[string]float64{"x": 5},
-		Sales: []Sale{{now - 1, 1000, 1}, {now - 2, 1000, 1}, {now - 3, 1000, 1}}}
+		Sales: []Sale{{Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}}}
 	_, h := row(t, oneRecipe(1), market(ph), opts())
 	if h.State != "variable" || h.HasProfit || h.SoldLo != 5 || h.Variants["x"] != 5 {
 		t.Errorf("%+v", h)
@@ -136,13 +136,22 @@ func TestRowStates(t *testing.T) {
 }
 
 func TestBlackwaterDeposit(t *testing.T) {
-	ph := &ProductHouse{Seen: true, Sales: []Sale{{now - 1, 3000, 1}, {now - 2, 3000, 1}, {now - 3, 3000, 1}}}
+	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 3000, Units: 1, N: 1, Recent: true}, {Price: 3000, Units: 1, N: 1, Recent: true}, {Price: 3000, Units: 1, N: 1, Recent: true}}}
 	m := market(ph)
 	m.Products[900] = map[int64]*ProductHouse{116: ph}
 	o := opts()
 	o.Houses = []HouseInfo{{ID: 116, Name: "Blackwater", Cut: 0.15, DepositMult: 5}}
 	_, h := row(t, oneRecipe(1), m, o)
 	if h.Deposit != 100 || h.Profit != 2550-1530 || h.ProfitFailed != h.Profit-100 {
+		t.Errorf("%+v", h)
+	}
+}
+
+func TestMedianCountsPurchases(t *testing.T) {
+	// One purchase at 2000 and three at 3000: the middle purchase paid 3000, whatever the units.
+	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 2000, Units: 50, N: 1, Recent: true}, {Price: 3000, Units: 3, N: 3, Recent: true}}}
+	_, h := row(t, oneRecipe(1), market(ph), opts())
+	if h.List != 3000 || h.Samples != 4 || h.Window != "24h" {
 		t.Errorf("%+v", h)
 	}
 }

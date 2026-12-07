@@ -70,6 +70,15 @@ type Window struct {
 // LoadDaily averages item_daily over the last `days` complete days (falling back to today
 // when no complete day exists yet).
 func LoadDaily(ctx context.Context, db *sql.DB, houseID int64, days int, now time.Time) (map[Key]*Daily, Window, error) {
+	return loadDaily(ctx, db, houseID, days, now, "")
+}
+
+// LoadDailyItems is LoadDaily for the items in a JSON array of ids only, every variant of each.
+func LoadDailyItems(ctx context.Context, db *sql.DB, houseID int64, days int, now time.Time, items string) (map[Key]*Daily, Window, error) {
+	return loadDaily(ctx, db, houseID, days, now, items)
+}
+
+func loadDaily(ctx context.Context, db *sql.DB, houseID int64, days int, now time.Time, items string) (map[Key]*Daily, Window, error) {
 	today := rollup.DayString(now, rollup.Berlin)
 	from := rollup.DayString(now.AddDate(0, 0, -days), rollup.Berlin)
 	w := Window{From: from, To: rollup.DayString(now.AddDate(0, 0, -1), rollup.Berlin)}
@@ -81,8 +90,14 @@ func LoadDaily(ctx context.Context, db *sql.DB, houseID int64, days int, now tim
 		w.Partial, w.Days, w.From, w.To = true, 1, today, today
 		from, to = today, "9999-12-31"
 	}
-	rows, err := db.QueryContext(ctx, `SELECT item_id, variant, day, COALESCE(fair_unit,0), price_cv, sold_est, sold_lo, sold_hi, ended, avg_listed
-		FROM item_daily WHERE house_id=? AND day>=? AND day<? ORDER BY day`, houseID, from, to)
+	q := `SELECT item_id, variant, day, COALESCE(fair_unit,0), price_cv, sold_est, sold_lo, sold_hi, ended, avg_listed
+		FROM item_daily WHERE house_id=? AND day>=? AND day<?`
+	args := []any{houseID, from, to}
+	if items != "" {
+		q += ` AND item_id IN (SELECT value FROM json_each(?))`
+		args = append(args, items)
+	}
+	rows, err := db.QueryContext(ctx, q+` ORDER BY day`, args...)
 	if err != nil {
 		return nil, w, err
 	}

@@ -65,7 +65,7 @@ func TestLoad(t *testing.T) {
 		t.Errorf("items %+v %+v %+v", m.Vendor, m.BoP, m.Names)
 	}
 	h := m.Products[8191][113]
-	if h == nil || !h.Seen || len(h.Sales) != 1 || h.Sales[0].Price != 24000 || h.Closures != 2 {
+	if h == nil || !h.Seen || len(h.Sales) != 1 || h.Sales[0].Price != 24000 || !h.Sales[0].Recent || h.Closures != 5 {
 		t.Fatalf("helm %+v", h)
 	}
 	if len(h.Listed) != 1 || h.Listed[0].P != 25000 || h.BlankLo != 1 || h.SoldLo != 2 || h.Variants["x"] != 1 {
