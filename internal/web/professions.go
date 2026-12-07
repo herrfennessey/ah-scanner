@@ -18,6 +18,9 @@ import (
 // 50 silver, the user's Turtle Scale Helm example.
 const defaultTarget = 5000
 
+// maxTarget bounds the target profit (100,000g), far above any craft and far below overflow.
+const maxTarget = 1_000_000_000
+
 type professionInfo struct {
 	Key     string `json:"key"`
 	Name    string `json:"name"`
@@ -31,6 +34,7 @@ type professionView struct {
 	APIBuild     string                    `json:"api_build"`
 	Houses       []profession.HouseInfo    `json:"houses"`
 	DepositHours int                       `json:"deposit_hours"`
+	DepositRate  float64                   `json:"deposit_rate"` // of vendor price, before the house multiplier
 	Target       int64                     `json:"target"`
 	AsOf         int64                     `json:"as_of"`
 	Rows         []profession.Row          `json:"rows"`
@@ -58,7 +62,7 @@ func (s *Server) apiProfessions(w http.ResponseWriter, r *http.Request) {
 	target := int64(defaultTarget)
 	if t := r.URL.Query().Get("target"); t != "" {
 		v, err := strconv.ParseInt(t, 10, 64)
-		if err != nil || v < 0 {
+		if err != nil || v < 0 || v > maxTarget {
 			fail(w, 400, errUnknown("target", t))
 			return
 		}
@@ -87,14 +91,20 @@ func (s *Server) apiProfessions(w http.ResponseWriter, r *http.Request) {
 	if newest == 0 {
 		newest = time.Now().Unix()
 	}
-	m, houses, err := s.professionMarket(ctx, p, mats.ID, houses, newest)
+	// The cache is keyed by snapshot id: two feeds can share a fetched_at second.
+	var gen int64
+	if err := s.Store.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id),0) FROM snapshot`).Scan(&gen); err != nil {
+		fail(w, 500, err)
+		return
+	}
+	m, houses, err := s.professionMarket(ctx, p, mats.ID, houses, newest, gen)
 	if err != nil {
 		fail(w, 500, err)
 		return
 	}
 	writeJSON(w, professionView{
 		Profession: p.Key, Name: p.Name, ClientBuild: profession.ClientBuild, APIBuild: profession.APIBuild,
-		Houses: houses, DepositHours: 8, Target: target, AsOf: newest,
+		Houses: houses, DepositHours: 8, DepositRate: s.Cfg.DepositRate, Target: target, AsOf: newest,
 		Rows:  profession.Rows(p, m, profession.Opts{Houses: houses, DepositRate: s.Cfg.DepositRate, Target: target}),
 		Items: m.Info,
 	})
@@ -104,25 +114,25 @@ func (s *Server) apiProfessions(w http.ResponseWriter, r *http.Request) {
 // every house (seconds on production data); pricing it (Rows) is instant, so a new target re-prices
 // from the cache.
 type profCached struct {
-	newest int64
+	gen    int64 // MAX(snapshot.id) it was loaded at
 	m      *profession.Market
 	houses []profession.HouseInfo
 }
 
-func (s *Server) professionMarket(ctx context.Context, p profession.Profession, mats int64, houses []profession.HouseInfo, newest int64) (*profession.Market, []profession.HouseInfo, error) {
+func (s *Server) professionMarket(ctx context.Context, p profession.Profession, mats int64, houses []profession.HouseInfo, newest, gen int64) (*profession.Market, []profession.HouseInfo, error) {
 	s.mu.Lock()
 	c, ok := s.profCache[p.Key]
 	s.mu.Unlock()
-	if ok && c.newest == newest {
+	if ok && c.gen == gen {
 		return c.m, c.houses, nil
 	}
 	// One load per profession and scan, however many requests arrive while it runs.
-	v, err, _ := s.group.Do(fmt.Sprintf("profession:%s:%d", p.Key, newest), func() (any, error) {
+	v, err, _ := s.group.Do(fmt.Sprintf("profession:%s:%d", p.Key, gen), func() (any, error) {
 		m, hs, err := profession.Load(context.WithoutCancel(ctx), s.Store.DB, p, mats, houses, time.Unix(newest, 0))
 		if err != nil {
 			return nil, err
 		}
-		c := profCached{newest, m, hs}
+		c := profCached{gen, m, hs}
 		s.mu.Lock()
 		if s.profCache == nil {
 			s.profCache = map[string]profCached{}

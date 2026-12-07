@@ -408,6 +408,9 @@ func TestProfessionsAPI(t *testing.T) {
 	if c := get("/api/professions?prof=nope", nil); c != 404 {
 		t.Errorf("unknown profession: %d", c)
 	}
+	if c := get("/api/professions?prof=leatherworking&target=9223372036854775807", nil); c != 400 {
+		t.Errorf("huge target: %d", c)
+	}
 	if c := get("/api/professions?prof=leatherworking&target=x", nil); c != 400 {
 		t.Errorf("bad target: %d", c)
 	}

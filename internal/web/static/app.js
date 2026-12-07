@@ -37,6 +37,17 @@ function money(c, { zero = "—" } = {}) {
   if (g >= 100) parts.splice(1); // big prices: gold only, like the in-game tooltip
   return `<span class="money">${neg ? "−" : ""}${parts.join("")}</span>`;
 }
+// moneyExact shows every denomination, for prices to type in: money() rounds big ones.
+function moneyExact(c) {
+  if (!c) return money(c);
+  const neg = c < 0; c = Math.abs(Math.round(c));
+  const g = Math.floor(c / 10000), s = Math.floor((c % 10000) / 100), cp = c % 100;
+  const parts = [];
+  if (g) parts.push(`<span class="g">${g.toLocaleString("en-GB")}<i></i></span>`);
+  if (g || s) parts.push(`<span class="s">${s}<i></i></span>`);
+  parts.push(`<span class="c">${cp}<i></i></span>`);
+  return `<span class="money">${neg ? "−" : ""}${parts.join("")}</span>`;
+}
 const num = (v) => v == null ? "—" : v >= 100 ? Math.round(v).toLocaleString("en-GB") : v >= 10 ? v.toFixed(0) : v === 0 ? "0" : v < 0.1 ? "<0.1" : v.toFixed(1);
 const count = (v) => v == null ? "—" : Math.round(v).toLocaleString("en-GB");
 const pct = (v) => v == null || v < 0 ? "—" : `${Math.round(v * 100)}%`;
@@ -1459,7 +1470,7 @@ function supplyChart(s, all, range) {
 /* professions: every recipe of a profession, costed from Horde materials and priced per house */
 const PROF_STATE = {
   priced: "", thin: "Fewer than 3 purchases in 7 days", variable: "Random suffixes: profit unknown",
-  bop: "Binds on pickup", ambiguous: "Listings ended, none known sold", no_purchases: "No purchases in 7 days", no_data: "Never seen here",
+  bop: "Binds on pickup", ambiguous: "Listings ended, none known sold", no_purchases: "No purchases in 7 days", no_data: "No trades on record here",
 };
 const PROF_STATE_SHORT = { priced: "", thin: "thin", variable: "variable", bop: "BoP", ambiguous: "unclear", no_purchases: "no buyers", no_data: "no data" };
 let profGen = 0;
@@ -1485,8 +1496,8 @@ function profDetail(r, d, items) {
       <dl>
         <dt>Buyers paid</dt><dd>${h.list ? `${money(h.list)} <span class="sub-num">median of ${count(h.samples)} purchases, ${esc(h.window)}</span>` : `<span class="none">${esc(PROF_STATE[h.state] || "—")}</span>`}</dd>
         <dt>Cheapest listed</dt><dd>${money(h.floor)}${h.list ? `<span class="sub-num">${count(h.units_at_or_below)} at or below what buyers paid</span>` : ""}</dd>
-        <dt>Break-even</dt><dd>${money(h.break_even)}</dd>
-        <dt>For ${plain(d.target)} profit</dt><dd>${money(h.target_price)}<span class="sub-num">${count(h.sold_at_target_7d)} sold at or above in 7 d, ${count(h.sold_at_target_24h)} in 24 h; ${count(h.listed_at_target)} listed at or below</span></dd>
+        <dt>Break-even</dt><dd>${moneyExact(h.break_even)}</dd>
+        <dt>For ${plain(d.target)} profit</dt><dd>${moneyExact(h.target_price)}<span class="sub-num">${count(h.sold_at_target_7d)} sold at or above in 7 d, ${count(h.sold_at_target_24h)} in 24 h; ${count(h.listed_at_target)} listed at or below</span></dd>
         <dt>If the first post fails</dt><dd>${h.has_profit ? `<span class="${h.profit_failed > 0 ? "pos" : "neg"}">${money(h.profit_failed)}</span>` : "—"}<span class="sub-num">deposit ${money(h.deposit)} per ${d.deposit_hours} h post</span></dd>
         <dt>Sold per day</dt><dd>${range(h.sold_est, h.sold_lo, h.sold_hi)}</dd>
         ${vars.length ? `<dt>By suffix</dt><dd>${vars.slice(0, 8).map(([k, v]) => `${esc(k)}: ${num(v)}/d`).join(", ")}${vars.length > 8 ? `, +${vars.length - 8} more` : ""}</dd>` : ""}
@@ -1588,17 +1599,20 @@ async function renderProfessions() {
         <thead><tr>${th("name", "Recipe")}${th("learn", "Learn", "Skill to learn it (Forever pattern list)")}${th("yellow", "Y / G / Gr", "Skill where it turns yellow, green, grey")}${th("cost", "Cost", "One craft's materials, bought through the Horde listings")}${th("list", "Paid", "Median of what buyers paid on Horde")}${th("profit", "Profit", "Per craft if it sells on the first post, after the cut")}${th("roi", "ROI")}${th("sold", "Sold/d", "Units sold per day on Horde, the tracker's lower bound")}${th("below", "≤ Paid", "Units listed at or below what buyers paid")}${bw ? th("bwprofit", `${esc(houseShort(bw))} profit`) + th("bwsold", "Sold/d") : ""}</tr></thead>
         <tbody>${body || `<tr><td colspan="11">${emptyState("No recipes match", "Loosen the filters above.")}</td></tr>`}</tbody>
       </table></div>
-      <p class="fine">Materials are priced on Horde for every house. Buyers paid: the median purchase over 24 h (3 or more), else 7 days. Sold/day is the low end of the tracker's range: listings posted and bought between scans are never seen. Deposits come back on a sale; one ${d.deposit_hours} h post that doesn't sell loses ${Math.round(100 * (d.houses[0]?.deposit_mult || 1) * 0.2)}% of the vendor price on Horde (${bw && bw.deposit_mult > 1 ? `${bw.deposit_mult}× on ${esc(houseShort(bw))}` : ""}). Recipes from the WoW Forever client ${esc(d.client_build)} and the Blizzard API; learn skills from the Warcraft Wiki. Data: ${asOf}.</p>`;
+      <p class="fine">Materials are priced on Horde for every house. Buyers paid: the median purchase over 24 h (3 or more), else 7 days. Sold/day is the low end of the tracker's range: listings posted and bought between scans are never seen. Deposits come back on a sale; one ${d.deposit_hours} h post that doesn't sell loses ${+(100 * (d.deposit_rate || 0)).toFixed(1)}% of the vendor price${bw && bw.deposit_mult > 1 ? ` (${bw.deposit_mult}× on ${esc(houseShort(bw))})` : ""}, at least 1s. Recipes from the WoW Forever client ${esc(d.client_build)} and the Blizzard API; learn skills from the Warcraft Wiki. Data: ${asOf}.</p>`;
   };
+  // Each load supersedes the last: a slower earlier response (an older target) is dropped.
+  let loadSeq = 0;
   const load = async () => {
+    const seq = ++loadSeq;
     out.innerHTML = `<div class="empty-state">Pricing recipes…</div>`;
     try {
       const res = await api(`/api/professions?prof=${encodeURIComponent(f.prof)}&target=${Math.round((+f.target || 0) * 100)}`);
-      if (gen !== profGen) return;
+      if (gen !== profGen || seq !== loadSeq) return;
       d = res;
       draw();
     } catch (err) {
-      if (gen === profGen && out.isConnected) out.innerHTML = emptyState("Can't price recipes yet", esc(err.message));
+      if (gen === profGen && seq === loadSeq && out.isConnected) out.innerHTML = emptyState("Can't price recipes yet", esc(err.message));
     }
   };
   $("#prof-form").addEventListener("submit", (e) => e.preventDefault());
