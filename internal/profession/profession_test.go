@@ -19,6 +19,10 @@ func TestCatalogueInvariants(t *testing.T) {
 		t.Fatal("leatherworking missing")
 	}
 
+	// Binding from the client's ItemSparse, checked against the item API (ON_ACQUIRE / ON_EQUIP).
+	if !byItem(t, p, 252424).BoP || byItem(t, p, 8191).BoP {
+		t.Error("Black Whelp Slippers (252424) binds on pickup; Turtle Scale Helm (8191) on equip")
+	}
 	helm := byItem(t, p, 8191) // Turtle Scale Helm
 	if helm.Yellow != 225 || helm.Grey != 245 || helm.Green() != 235 || helm.Learn != 205 || helm.Source != "Trainer" {
 		t.Errorf("helm %+v", helm)

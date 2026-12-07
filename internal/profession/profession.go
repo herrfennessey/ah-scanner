@@ -29,6 +29,7 @@ type Recipe struct {
 	Source   string    `json:"source"` // wiki Source column: Trainer, Drop, Vendor, Quest, Automatic, "?"; "" without a wiki row
 	Origin   string    `json:"origin"` // both, client-only or api-only
 	OnList   bool      `json:"on_forever_list"`
+	BoP      bool      `json:"bop"` // product binds when picked up (client ItemSparse.Bonding = 1)
 }
 
 // Green is the skill at which the recipe turns green, the midpoint of yellow and grey; 0 when

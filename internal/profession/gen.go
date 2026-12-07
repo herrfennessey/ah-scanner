@@ -50,6 +50,7 @@ type recipe struct {
 	reagents      []reagent
 	learn         int
 	yellow, grey  int
+	bop           bool
 	source        string
 	origin        string
 	onList        bool
@@ -97,6 +98,13 @@ func main() {
 		reagents[num(r["SpellID"])] = rs
 	}
 
+	// Binding of every item, from the client's item table: Bonding 1 is "binds when picked up"
+	// (2 on equip, 3 on use, 4 quest, 5 account; 2, 3 and 5 match the API's tooltips).
+	bonding := map[int64]int64{}
+	for _, r := range table(*build, "ItemSparse") {
+		bonding[num(r["ID"])] = num(r["Bonding"])
+	}
+
 	var out bytes.Buffer
 	apiBuild := ""
 	for _, p := range profs {
@@ -134,6 +142,15 @@ func main() {
 			}
 		}
 		joinWiki(recs, "wiki_"+p.key+".tsv")
+		nb := 0
+		for i := range recs {
+			if b, ok := bonding[recs[i].item]; ok {
+				recs[i].bop = b == 1
+			} else {
+				nb++
+			}
+		}
+		fmt.Printf("binding unknown for %d products (not in this build's ItemSparse)\n", nb)
 		sort.Slice(recs, func(i, j int) bool {
 			a, b := recs[i], recs[j]
 			ay, by := a.yellow, b.yellow
@@ -158,8 +175,8 @@ func main() {
 			for _, x := range r.reagents {
 				rs = append(rs, fmt.Sprintf("{%d, %d}", x.item, x.qty))
 			}
-			fmt.Fprintf(&out, "\t{Spell: %d, Recipe: %d, Name: %q, Item: %d, Per: %d, Reagents: []Reagent{%s}, Learn: %d, Yellow: %d, Grey: %d, Source: %q, Origin: %q, OnList: %t},\n",
-				r.spell, r.recipe, r.name, r.item, r.per, strings.Join(rs, ", "), r.learn, r.yellow, r.grey, r.source, r.origin, r.onList)
+			fmt.Fprintf(&out, "\t{Spell: %d, Recipe: %d, Name: %q, Item: %d, Per: %d, Reagents: []Reagent{%s}, Learn: %d, Yellow: %d, Grey: %d, Source: %q, Origin: %q, OnList: %t, BoP: %t},\n",
+				r.spell, r.recipe, r.name, r.item, r.per, strings.Join(rs, ", "), r.learn, r.yellow, r.grey, r.source, r.origin, r.onList, r.bop)
 		}
 		out.WriteString("}}\n\n")
 	}
@@ -234,9 +251,10 @@ func apiCatalogue(api *blizzard.Client, ns string, line int) (map[int64]recipe, 
 				Qty     int64 `json:"quantity"`
 			} `json:"reagents"`
 		}
+		// A failed fetch is not evidence the recipe is gone: stop rather than write a catalogue
+		// without it (the client retries transient errors itself).
 		if err := api.GetJSON(ctx, fmt.Sprintf("/data/wow/recipe/%d", id), q, &r); err != nil {
-			log.Printf("recipe %d: %v", id, err)
-			continue
+			log.Fatalf("recipe %d: %v", id, err)
 		}
 		if m := nsRe.FindStringSubmatch(r.Links.Self.Href); m != nil {
 			build = m[1]
