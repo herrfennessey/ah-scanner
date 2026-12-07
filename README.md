@@ -166,6 +166,25 @@ off-hand weapons had no samples and show a range (≈).
 - Coin pouch amounts and customers come from community guides (sources in
   `internal/supply/data.go`); override the pouch in `config.yaml` under `supply.coin_pouch`.
 
+**Professions** prices every recipe of a profession (Leatherworking for now) to pick what to craft:
+
+- **Cost** of one craft: each material bought through the Horde listings now, on every house.
+- **Paid**: the median of what buyers paid for the product (24 h with 3+ purchases, else 7
+  days), with **profit** after the cut and **ROI**. Profit and **sold per day** (the tracker's
+  low bound) are separate, sortable columns: a thin margin that sells hundreds a day can beat a
+  fat one nobody buys. Blackwater's profit and volume sit alongside.
+- A row expands to its materials, break-even, the price for a target profit (default 50s) with
+  how many sold at or above it, and the profit left after one post that doesn't sell (the
+  deposit is lost; 5× on Blackwater).
+- Crafts with random suffixes (Wild Leather), BoP output and too few purchases show their state,
+  never a made-up profit.
+- **Skill**: learn, yellow, green and grey levels; "my skill" colours rows like the trainer
+  window and hides grey recipes. Recipes and thresholds come from the WoW Forever client tables
+  (wago.tools) checked against the Blizzard API; learn skill and source from the Warcraft Wiki's
+  Forever pattern list. Regenerate with `go generate ./internal/profession` (needs API
+  credentials) after a client patch.
+- Loaded once per profession and scan (a few seconds), then served from memory.
+
 Hovering any item icon shows its in-game tooltip, from the item API, with this house's prices.
 
 Item pages (and the hover tooltip) carry a **hold or chase** hint, judged against the item's own
