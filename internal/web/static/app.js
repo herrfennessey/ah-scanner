@@ -1499,7 +1499,7 @@ async function renderProfessions() {
   const f = {
     prof: store.get("profKey", "leatherworking"), skill: store.get("profSkill", 0), target: store.get("profTarget", 50),
     hideUnpriced: store.get("profHideUnpriced", false),
-    hideOffList: store.get("profHideOffList", false), minSold: store.get("profMinSold", 0),
+    hideOffList: store.get("profHideOffList", false), hideUnseen: store.get("profHideUnseen", true), minSold: store.get("profMinSold", 0),
     sort: store.get("profSort", "profit"), dir: store.get("profDir", "desc"),
   };
   $("#view").innerHTML = `
@@ -1514,6 +1514,7 @@ async function renderProfessions() {
         <label>Target profit <input name="target" type="number" min="0" step="5" value="${f.target}" style="width:5em"> s</label>
         <label>Min sold/day <input name="minSold" type="number" min="0" step="1" value="${f.minSold || ""}" style="width:4.5em"></label>
         <label><input type="checkbox" name="hideUnpriced" ${f.hideUnpriced ? "checked" : ""}> Hide without a price</label>
+        <label><input type="checkbox" name="hideUnseen" ${f.hideUnseen ? "checked" : ""}> Hide never on the AH</label>
         <label><input type="checkbox" name="hideOffList" ${f.hideOffList ? "checked" : ""}> Hide not on Forever list</label>
       </form>
       <div id="prof-out" aria-live="polite"><div class="empty-state">Pricing recipes…</div></div>
@@ -1543,13 +1544,15 @@ async function renderProfessions() {
   };
   const draw = () => {
     if (!d || gen !== profGen || !out.isConnected) return;
-    const items = d.items || {};
+    const items = { ...(d.items || {}) };
+    for (const r of d.rows) if (!items[r.item]?.name) items[r.item] = { ...(items[r.item] || {}), name: r.name, quality: items[r.item]?.quality ?? 1 };
     let rows = d.rows.filter((r) => {
       const h = r.houses[0] || {};
       // With a skill entered, show only what can be learned now and still gives skill-ups.
       if (f.skill && ((r.learn && f.skill < r.learn) || (r.grey && f.skill >= r.grey))) return false;
       if (f.hideUnpriced && !r.houses.some((x) => x.has_profit)) return false;
       if (f.hideOffList && !r.on_forever_list) return false;
+      if (f.hideUnseen && r.houses.every((x) => x.state === "no_data")) return false;
       if (f.minSold && (h.sold_lo || 0) < f.minSold) return false;
       return true;
     });
@@ -1613,7 +1616,7 @@ async function renderProfessions() {
     else if (t.name === "prof") f.prof = t.value;
     else f[t.name] = Math.max(0, +t.value || 0);
     store.set("profKey", f.prof); store.set("profSkill", f.skill); store.set("profTarget", f.target); store.set("profMinSold", f.minSold);
-    store.set("profHideUnpriced", f.hideUnpriced); store.set("profHideOffList", f.hideOffList);
+    store.set("profHideUnpriced", f.hideUnpriced); store.set("profHideOffList", f.hideOffList); store.set("profHideUnseen", f.hideUnseen);
     if (t.name === "prof" || t.name === "target") load(); else draw();
   });
   out.addEventListener("click", (e) => {
