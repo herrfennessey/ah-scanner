@@ -46,3 +46,29 @@ func TestRefreshAddonStoresLua(t *testing.T) {
 		t.Fatalf("addon cache = %q", b)
 	}
 }
+
+// A broken addon build must not stop the Supply page from refreshing.
+func TestRefreshAfterPublishSurvivesAddonFailure(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ahc.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	st.UpsertHouse(ctx, 113, "Horde Auction House", "horde")
+	sn := store.Snapshot{HouseID: 113, Kind: listing.Commodity, FetchedAt: time.Now().Add(-time.Hour).Unix(), SHA256: "a"}
+	if _, err := st.ApplySnapshot(ctx, sn, []listing.Listing{{AuctionID: 1, ItemID: 7, Quantity: 5, UnitPrice: 100, TimeLeft: listing.Long}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.ExecContext(ctx, `DROP TABLE addon_cache`); err != nil {
+		t.Fatal(err)
+	}
+	c := &Collector{Cfg: config.Default(), Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Houses: []House{{ID: 113, Faction: "horde", Cut: 0.05}}}
+	if err := c.RefreshAfterPublish(ctx); err != nil {
+		t.Fatalf("RefreshAfterPublish = %v, want the addon failure logged and the rest done", err)
+	}
+	if at, b, err := st.LoadSupplyCache(ctx); err != nil || b == nil {
+		t.Fatalf("supply cache at %d = %v (%v), want it refreshed", at, b, err)
+	}
+}

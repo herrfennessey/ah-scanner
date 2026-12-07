@@ -56,8 +56,9 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 		return fmt.Errorf("flip history: %w", err)
 	}
 	c.Log.Info("flips refreshed", "items", len(in.Items), "bytes", len(b), "took", time.Since(start).Round(time.Millisecond))
+	// The addon file is a side product: a failure is logged so it never holds up the Supply page.
 	if err := c.RefreshAddon(ctx); err != nil {
-		return err
+		c.Log.Error("addon refresh", "err", err)
 	}
 	return c.RefreshSupply(ctx)
 }

@@ -30,7 +30,8 @@ type AddonStats struct {
 	TypFloor       [addonBlocks]int64   // median lowest unit price per block (0 = no data)
 	TypListed      [addonBlocks]int64   // median units listed per block
 	SoldPerDay     [addonBlocks]float64 // certain + w·ambiguous units a day, per block
-	SaleEvents     int                  // sale events and closures (sold or maybe sold) in the window
+	SaleEvents     int                  // certain sales (partial buys and sold closures) in the window
+	Commodity      bool                 // the item trades as a commodity on this house
 	MedianSellSecs int64                // median time to sell of certain-sold auctions (0 = none)
 	Floor, Listed  int64                // latest scan; 0 when none is listed now
 	SellPrice      int64                // vendor price
@@ -169,7 +170,6 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 				}
 			case tracker.Ambiguous(outcome):
 				a.amb[b] += units
-				a.events++
 			}
 		}
 		erows.Close()
@@ -186,7 +186,7 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 		}
 		for item, k := range pick {
 			a := acc[k]
-			s := AddonStats{Item: item, House: h.ID, Variant: k.Variant, SaleEvents: a.events,
+			s := AddonStats{Item: item, House: h.ID, Variant: k.Variant, SaleEvents: a.events, Commodity: a.lastKind == "commodity",
 				MedianSellSecs: medianI(a.sellSecs), SellPrice: sellPrice[item]}
 			for b := 0; b < addonBlocks; b++ {
 				s.TypFloor[b] = medianI(a.mins[b])
@@ -220,6 +220,10 @@ type AddonParams struct {
 	MinEvents int     // sale events a house needs in the window to be advised on
 	LowPrice  float64 // the current hour holds when the floor is under LowPrice × the block's usual...
 	Surge     float64 // ...and more than Surge × the usual units are listed
+	// BusyPerDay: the Tolerance applies only to commodities buying at least this many units a day
+	// (the replay's 200th item sold ~115 a day on Blackwater, ~500 on Horde); others sell at any
+	// hour with buyers.
+	BusyPerDay float64
 }
 
 // DefaultAddonParams are the shipped settings.
@@ -227,7 +231,7 @@ func DefaultAddonParams() AddonParams {
 	// From the replay in research/sellhold.py (Nov 21 – Dec 2, top 200 commodities a house): on
 	// Horde, waiting for blocks within 3% of the best sold for 1.5–3% more per unit at about the
 	// same sell-through; on Blackwater waiting made no difference, so it sells at any hour.
-	return AddonParams{Tolerance: map[int64]float64{113: 0.03, 116: 1}, MinEvents: 10, LowPrice: 0.8, Surge: 1.5}
+	return AddonParams{Tolerance: map[int64]float64{113: 0.03, 116: 1}, MinEvents: 10, LowPrice: 0.8, Surge: 1.5, BusyPerDay: 100}
 }
 
 // AddonHouse is what the addon needs for one item on one house.
@@ -292,6 +296,13 @@ func PlanAddon(stats []AddonStats, houses []FlipHouse, depositRate float64, p Ad
 		tol, ok := p.Tolerance[s.House]
 		if !ok {
 			tol = defaultTolerance
+		}
+		var perDay float64
+		for _, v := range s.SoldPerDay {
+			perDay += v
+		}
+		if !s.Commodity || perDay < p.BusyPerDay {
+			tol = 1 // the tolerance was only scored on busy commodities: elsewhere any hour with buyers
 		}
 		sched := make([]byte, addonHours)
 		for i := range sched {

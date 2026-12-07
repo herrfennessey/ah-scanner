@@ -73,7 +73,7 @@ func TestAddonStatsBucketsByBerlinBlock(t *testing.T) {
 }
 
 func addonTestStats(item, house int64) AddonStats {
-	s := AddonStats{Item: item, House: house, SaleEvents: 50, SellPrice: 500, Floor: 1000, Listed: 100}
+	s := AddonStats{Item: item, House: house, Commodity: true, SaleEvents: 50, SellPrice: 500, Floor: 1000, Listed: 100}
 	for b := 0; b < addonBlocks; b++ {
 		s.TypFloor[b], s.TypListed[b], s.SoldPerDay[b] = 900, 100, 50
 	}
@@ -211,5 +211,56 @@ func TestAddonBlackwaterSellsAnyHour(t *testing.T) {
 	d = PlanAddon([]AddonStats{st}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
 	if s := d.Items[1].Houses[116].Sched; s[0] != 'H' {
 		t.Errorf("Blackwater surge: Sched[0] = %c, want H", s[0])
+	}
+}
+
+// Cancelled and expired-or-sold closures aren't sales: an item with only those isn't advised on.
+func TestAddonStatsCountsOnlySales(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ahc.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	st.UpsertHouse(ctx, 113, "Horde Auction House", "horde")
+	now := time.Now().Truncate(time.Hour)
+	sn := store.Snapshot{HouseID: 113, Kind: listing.Commodity, FetchedAt: now.Add(-time.Hour).Unix(), SHA256: "a"}
+	if _, err := st.ApplySnapshot(ctx, sn, []listing.Listing{{AuctionID: 1, ItemID: 9, Quantity: 5, UnitPrice: 100, TimeLeft: listing.Long}}); err != nil {
+		t.Fatal(err)
+	}
+	for i, outcome := range []string{"cancelled", "expired_or_sold", "cancelled", "expired_or_sold", "cancelled",
+		"cancelled", "expired_or_sold", "cancelled", "expired_or_sold", "cancelled", "sold"} {
+		if _, err := st.DB.ExecContext(ctx, `INSERT INTO auction (house_id, kind, auction_id, item_id, variant, unit_price, qty_first, qty_last,
+			first_seen, last_seen, closed_at, outcome) VALUES (113, 'commodity', ?, 9, '', 100, 1, 1, ?, ?, ?, ?)`,
+			100+i, now.Add(-5*time.Hour).Unix(), now.Add(-2*time.Hour).Unix(), now.Add(-2*time.Hour).Unix(), outcome); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats, err := LoadAddonStats(ctx, st, []FlipHouse{{ID: 113, Cut: 0.05, Tracked: true}}, 14, 0.25, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stats) != 1 || stats[0].SaleEvents != 1 || !stats[0].Commodity {
+		t.Fatalf("stats = %+v, want one commodity with 1 sale event (the sold closure)", stats)
+	}
+}
+
+// The scored tolerance only covers busy commodities (the replay's top 200 a house): gear and thin
+// commodities sell at any hour with buyers.
+func TestAddonToleranceOnlyForBusyCommodities(t *testing.T) {
+	gear := addonTestStats(1, 113)
+	gear.Commodity = false
+	thin := addonTestStats(2, 113)
+	for b := range thin.SoldPerDay {
+		thin.SoldPerDay[b] = 10 // 80 a day
+	}
+	d := PlanAddon([]AddonStats{gear, thin, addonTestStats(3, 113)}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
+	for _, id := range []int64{1, 2} {
+		if s := d.Items[id].Houses[113].Sched; s != strings.Repeat("S", 48) {
+			t.Errorf("item %d Sched = %s, want all S", id, s)
+		}
+	}
+	if s := d.Items[3].Houses[113].Sched; s == strings.Repeat("S", 48) {
+		t.Errorf("busy commodity Sched = %s, want the tolerance to hold some hours", s)
 	}
 }
