@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"fmt"
 	"maps"
 	"math"
@@ -333,4 +334,37 @@ func (d *AddonData) Lua() []byte {
 	}
 	b.WriteString("},\n}\n")
 	return b.Bytes()
+}
+
+// addonDays is how much history the addon's advice is built from.
+const addonDays = 14
+
+// BuildAddonData computes the addon file's data from the database as of now.
+func BuildAddonData(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate, ambiguousWeight float64, now time.Time) (*AddonData, error) {
+	stats, err := LoadAddonStats(ctx, st, houses, addonDays, ambiguousWeight, now)
+	if err != nil {
+		return nil, err
+	}
+	return PlanAddon(stats, houses, depositRate, DefaultAddonParams(), now), nil
+}
+
+// RebuildAddonCache recomputes the addon file on a copy of the database (serve -rebuild), as of
+// its newest scan, with the houses from the flip cache.
+func RebuildAddonCache(ctx context.Context, st *store.Store, depositRate, ambiguousWeight float64) (*AddonData, error) {
+	houses, err := CachedHouses(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	var last sql.NullInt64
+	if err := st.DB.QueryRowContext(ctx, `SELECT MAX(fetched_at) FROM snapshot`).Scan(&last); err != nil {
+		return nil, err
+	}
+	if !last.Valid {
+		return nil, fmt.Errorf("no snapshots")
+	}
+	d, err := BuildAddonData(ctx, st, houses, depositRate, ambiguousWeight, time.Unix(last.Int64, 0))
+	if err != nil {
+		return nil, err
+	}
+	return d, st.SaveAddonCache(ctx, d.Generated, d.Lua())
 }

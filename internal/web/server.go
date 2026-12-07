@@ -69,6 +69,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/flips", s.apiFlips)
 	mux.HandleFunc("GET /api/flips/version", s.apiFlipsVersion)
 	mux.HandleFunc("GET /api/supply", s.apiSupply)
+	mux.HandleFunc("GET /api/addon/data.lua", s.addonData)
 	mux.HandleFunc("GET /api/upgrades", s.apiUpgrades)
 	mux.HandleFunc("GET /api/upgrades/specs", s.apiUpgradeSpecs)
 	mux.HandleFunc("GET /api/professions", s.apiProfessions)

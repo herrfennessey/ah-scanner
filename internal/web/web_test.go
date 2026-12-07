@@ -415,3 +415,27 @@ func TestProfessionsAPI(t *testing.T) {
 		t.Errorf("bad target: %d", c)
 	}
 }
+
+func TestAddonEndpoint(t *testing.T) {
+	srv, st := fixture(t, "")
+	res, err := http.Get(srv.URL + "/api/addon/data.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("before any cache: status %d, want 503", res.StatusCode)
+	}
+	if err := st.SaveAddonCache(context.Background(), 1, []byte("AHC_DATA = {}")); err != nil {
+		t.Fatal(err)
+	}
+	res, err = http.Get(srv.URL + "/api/addon/data.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 200 || string(body) != "AHC_DATA = {}" || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/plain") {
+		t.Fatalf("status %d, type %q, body %q", res.StatusCode, res.Header.Get("Content-Type"), body)
+	}
+}

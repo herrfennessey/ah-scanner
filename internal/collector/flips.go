@@ -20,8 +20,8 @@ func (c *Collector) FlipHouses() []report.FlipHouse {
 	return out
 }
 
-// RefreshAfterPublish brings today's daily rows up to date and precomputes the flip inputs and
-// the Supply page, so the pages and MCP answer instantly from fresh data. Runs after every batch
+// RefreshAfterPublish brings today's daily rows up to date and precomputes the flip inputs, the
+// addon file and the Supply page, so the pages and MCP answer instantly from fresh data. Runs after every batch
 // with new data.
 func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 	start := time.Now()
@@ -56,6 +56,9 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 		return fmt.Errorf("flip history: %w", err)
 	}
 	c.Log.Info("flips refreshed", "items", len(in.Items), "bytes", len(b), "took", time.Since(start).Round(time.Millisecond))
+	if err := c.RefreshAddon(ctx); err != nil {
+		return err
+	}
 	return c.RefreshSupply(ctx)
 }
 
