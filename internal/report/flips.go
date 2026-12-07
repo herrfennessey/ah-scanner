@@ -145,7 +145,14 @@ func RebuildFlipCache(ctx context.Context, st *store.Store, depositRate float64)
 
 // BuildFlipInputs reads current order books and 7 days of daily rows for every house.
 func BuildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, now time.Time) (*FlipInputs, error) {
-	return buildFlipInputs(ctx, st, houses, depositRate, now, false)
+	return buildFlipInputs(ctx, st, houses, depositRate, now, false, false)
+}
+
+// BuildDealInputs is BuildFlipInputs for every item with sales evidence (5+ certain sales on some
+// house), whatever is listed now, and without order books: the in-game addon judges live listings
+// against limits planned from these (PlanDeals).
+func BuildDealInputs(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, now time.Time) (*FlipInputs, error) {
+	return buildFlipInputs(ctx, st, houses, depositRate, now, false, true)
 }
 
 // BuildFlipInputsAt rebuilds the inputs as they were at a past time (for the backtest): order
@@ -153,10 +160,10 @@ func BuildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 // events up to then. Today's market value and volatility come from the days before, since
 // today's daily row already holds what happened after.
 func BuildFlipInputsAt(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, at time.Time) (*FlipInputs, error) {
-	return buildFlipInputs(ctx, st, houses, depositRate, at, true)
+	return buildFlipInputs(ctx, st, houses, depositRate, at, true, false)
 }
 
-func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, now time.Time, past bool) (*FlipInputs, error) {
+func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, now time.Time, past, all bool) (*FlipInputs, error) {
 	at := now.Unix()
 	in := &FlipInputs{ComputedAt: at, Houses: houses, SpanDays: 7}
 	from := rollup.DayString(now.AddDate(0, 0, -6), rollup.Berlin)
@@ -314,6 +321,10 @@ func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 		if !evidence {
 			continue
 		}
+		if all {
+			keep = append(keep, k)
+			continue
+		}
 		for _, h := range houses {
 			if s := m[h.Faction]; !h.ViewOnly && s != nil && s.Min > 0 && float64(s.Min) <= 0.85*float64(best) {
 				keep = append(keep, k)
@@ -328,7 +339,7 @@ func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 
 	// Order books for kept items on tradeable houses.
 	for _, h := range houses {
-		if h.ViewOnly || !h.Tracked {
+		if all || h.ViewOnly || !h.Tracked {
 			continue
 		}
 		rows, err := bookRows(ctx, st.DB, h.ID, keep, past, at)
