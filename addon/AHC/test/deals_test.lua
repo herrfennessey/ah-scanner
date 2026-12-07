@@ -91,6 +91,16 @@ eq("stale judge", #AHC.Judge(ld, 113, {browse = {[1] = {min = 800, qty = 500}}, 
 eq("lead line", AHC.DealLine({name = "Thunderwood", lead = true, price = 12000, limit = 14500, sell = 18000, sellHouse = 113,
   play = "hold", profit = 380000}), "Thunderwood from 1g20s (limit 1g45s), resell ~1g80s on Horde, hold  up to +38g")
 
+-- A lead resold on the house it's bought on can't resell above the cheapest live listing: repriced
+-- just under it, buying that cheapest one never pays (the Arcanite case: NUC resale 49g, live 36g).
+local arc = data()
+arc.deals[5] = {nm = "Arcanite Bar", b = {[113] = {u = 385871, n = 41, s = 490574, h = 113, e = 463045, c = 93, p = "hold"}}}
+eq("relist lead repriced away", #AHC.Judge(arc, 113, {browse = {[5] = {min = 363997, qty = 406}}, exact = {}}, now), 0)
+eq("cross lead kept", #AHC.Judge(arc, 116, {browse = {[1] = {min = 800, qty = 500}}, exact = {}}, now), 0) -- no 116 limit
+local cross = data()
+cross.deals[1].b[116] = {u = 1000, n = 30, s = 1500, h = 113, e = 1400, c = 0, p = "hold"}
+eq("lead sold on the other house kept", #AHC.Judge(cross, 116, {browse = {[1] = {min = 800, qty = 500}}, exact = {}}, now), 1)
+
 -- Money and the line.
 eq("money 1g20s", AHC.Money(12050), "1g20s")
 eq("money 1g05s", AHC.Money(10500), "1g05s")
