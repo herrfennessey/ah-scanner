@@ -334,8 +334,10 @@ Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
 
 - **Where the advice comes from.** After each publish the collector works out, for every item with
   10+ sales in 14 days on Horde or Blackwater, which hours of the next 48 are good to post in
-  (the usual lowest price in that Berlin 3-hour block is within 3% of the item's best block; the
-  current hour holds when a supply surge has pushed the price 20% under usual), the latest floor,
+  (on Horde, the usual lowest price in that Berlin 3-hour block is within 3% of the item's best
+  block; on Blackwater any hour with buyers, since waiting didn't pay there in the replay,
+  `research/sellhold.py`; the current hour holds when a supply surge has pushed the price 20%
+  under usual), the latest floor,
   a 24 h deposit and a hold window (12 h + twice the median time a listing took to sell, up to 7
   days). It's served as Lua at `/api/addon/data.lua`.
 - **Flips.** The addon reads your last purchase of the item from Journalator. Past the window it says

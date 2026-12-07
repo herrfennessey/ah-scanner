@@ -210,9 +210,13 @@ const AddonVersion = 1
 // addonHours is how far ahead each schedule runs.
 const addonHours = 48
 
+const defaultTolerance = 0.03
+
 // AddonParams tunes the sell/hold schedule.
 type AddonParams struct {
-	Tolerance float64 // a block is "sell" when its usual price is within this of the best block's
+	// Tolerance by house: a block is "sell" when its usual price is within this of the best block's
+	// (1 = every hour sells). A house not listed uses defaultTolerance.
+	Tolerance map[int64]float64
 	MinEvents int     // sale events a house needs in the window to be advised on
 	LowPrice  float64 // the current hour holds when the floor is under LowPrice × the block's usual...
 	Surge     float64 // ...and more than Surge × the usual units are listed
@@ -220,7 +224,10 @@ type AddonParams struct {
 
 // DefaultAddonParams are the shipped settings.
 func DefaultAddonParams() AddonParams {
-	return AddonParams{Tolerance: 0.03, MinEvents: 10, LowPrice: 0.8, Surge: 1.5}
+	// From the replay in research/sellhold.py (Nov 21 – Dec 2, top 200 commodities a house): on
+	// Horde, waiting for blocks within 3% of the best sold for 1.5–3% more per unit at about the
+	// same sell-through; on Blackwater waiting made no difference, so it sells at any hour.
+	return AddonParams{Tolerance: map[int64]float64{113: 0.03, 116: 1}, MinEvents: 10, LowPrice: 0.8, Surge: 1.5}
 }
 
 // AddonHouse is what the addon needs for one item on one house.
@@ -282,11 +289,15 @@ func PlanAddon(stats []AddonStats, houses []FlipHouse, depositRate float64, p Ad
 			mult = 1
 		}
 		dep := int64(math.Round(3 * float64(s.SellPrice) * depositRate * mult))
+		tol, ok := p.Tolerance[s.House]
+		if !ok {
+			tol = defaultTolerance
+		}
 		sched := make([]byte, addonHours)
 		for i := range sched {
 			b := addonBlock(start + int64(i)*3600)
 			sched[i] = 'H'
-			if s.TypFloor[b] > 0 && s.SoldPerDay[b] > 0 && float64(s.TypFloor[b]) >= (1-p.Tolerance)*float64(maxTyp) {
+			if s.TypFloor[b] > 0 && s.SoldPerDay[b] > 0 && float64(s.TypFloor[b]) >= (1-tol)*float64(maxTyp) {
 				sched[i] = 'S'
 			}
 		}

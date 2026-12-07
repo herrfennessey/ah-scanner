@@ -198,3 +198,18 @@ func TestAddonLuaShape(t *testing.T) {
 		t.Errorf("Lua doesn't end with }: %q", lua[len(lua)-20:])
 	}
 }
+
+// Replay (research/sellhold.py): waiting for the best blocks pays on Horde and not on Blackwater,
+// so Blackwater sells at any hour unless a supply surge holds the current one.
+func TestAddonBlackwaterSellsAnyHour(t *testing.T) {
+	d := PlanAddon([]AddonStats{addonTestStats(1, 116)}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
+	if s := d.Items[1].Houses[116].Sched; s != strings.Repeat("S", 48) {
+		t.Errorf("Blackwater Sched = %s, want all S", s)
+	}
+	st := addonTestStats(1, 116)
+	st.Floor, st.Listed = 700, 200
+	d = PlanAddon([]AddonStats{st}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
+	if s := d.Items[1].Houses[116].Sched; s[0] != 'H' {
+		t.Errorf("Blackwater surge: Sched[0] = %c, want H", s[0])
+	}
+}
