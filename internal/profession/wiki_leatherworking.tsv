@@ -1,0 +1,593 @@
+# Forever Leatherworking patterns: name, skill, source, new/old, item id (blank: the page shows none).
+# Transcribed from https://warcraft.wiki.gg/wiki/Forever_leatherworking_patterns (read 2026-12-07; page last edited 2026-11-11).
+# Values are the page's own; "?" is the page's "?". Duplicate rows are kept in page order.
+Light Leather	1	Automatic	Old	
+Light Armor Kit	1	Automatic	Old	
+Handstitched Leather Boots	1	Automatic	Old	
+Handstitched Leather Bracers	1	Automatic	Old	
+Handstitched Leather Cloak	1	Automatic	Old	
+Handstitched Leather Vest	1	Automatic	Old	
+Handstitched Leather Pants	15	Trainer	Old	
+Camp Tent	20	Quest	NEW	
+Handstitched Leather Belt	25	Trainer	Old	
+Light Leather Quiver	25	Trainer	Old	
+Small Leather Ammo Pouch	25	Trainer	Old	
+Light Leather Reagent Bag	30	Quest	NEW	
+Cured Light Hide	30	Trainer	Old	
+Rugged Leather Pants	30	Drop	Old	
+Black Whelp Slippers	35	Vendor	NEW	
+Dark Leather Boots	35	Vendor	NEW	
+Moonglow Boots	35	Vendor	NEW	
+Murloc Scale Shoes	35	Vendor	NEW	
+Embossed Leather Vest	35	Trainer	Old	
+Kodo Hide Bag	35	Quest	Old	
+Embossed Leather Cloak	40	Trainer	Old	
+Embossed Leather Gloves	40	Trainer	Old	
+White Leather Jerkin	40	Drop	Old	
+Light Leather Bracers	45	Trainer	Old	
+Azure Gustwoven Belt	50	Vendor	NEW	
+Azure Gustwoven Bracers	50	Vendor	NEW	
+Azure Windraveled Armguards	50	Vendor	NEW	
+Azure Windraveled Strap	50	Vendor	NEW	
+Cloudy Gustwoven Belt	50	Vendor	NEW	
+Cloudy Gustwoven Bracers	50	Vendor	NEW	
+Cloudy Windraveled Armguards	50	Vendor	NEW	
+Cloudy Windraveled Strap	50	Vendor	NEW	
+Fine Leather Cloak	50	Trainer	Old	
+Embossed Leather Boots	50	Trainer	Old	
+Embossed Leather Pants	50	Trainer	Old	
+Fine Leather Gloves	50	Drop	Old	
+Azure Gustwoven Boots	55	Vendor	NEW	
+Azure Gustwoven Gloves	55	Vendor	NEW	
+Azure Windraveled Footwraps	55	Vendor	NEW	
+Azure Windraveled Mitts	55	Vendor	NEW	
+Cloudy Gustwoven Boots	55	Vendor	NEW	
+Cloudy Gustwoven Gloves	55	Vendor	NEW	
+Cloudy Windraveled Footwraps	55	Vendor	NEW	
+Cloudy Windraveled Mitts	55	Vendor	NEW	
+Fine Leather Belt	55	Trainer	Old	
+Azure Gustwoven Harness	60	Vendor	NEW	
+Azure Gustwoven Trousers	60	Vendor	NEW	
+Azure Windraveled Jerkin	60	Vendor	NEW	
+Azure Windraveled Pants	60	Vendor	NEW	
+Cloudy Gustwoven Harness	60	Vendor	NEW	
+Cloudy Gustwoven Trousers	60	Vendor	NEW	
+Cloudy Windraveled Jerkin	60	Vendor	NEW	
+Cloudy Windraveled Pants	60	Vendor	NEW	
+Brawler's Leather Belt	60	Vendor	NEW	
+Defender's Leather Belt	60	Vendor	NEW	
+Fine Leather Tunic	60	Trainer	Old	
+Stormrider's Leather Belt	60	Vendor	NEW	
+Totemic Leather Belt	60	Vendor	NEW	
+Trapper's Leather Belt	60	Vendor	NEW	
+Wisdom's Leather Belt	60	Vendor	NEW	
+Moonglow Vest	65	Quest	Old	
+Deviate Scale Cloak	65	Vendor	Old	
+Fine Leather Boots	65	Drop	Old	
+Murloc Scale Belt	65	Drop	Old	
+Light Leather Pants	70	Trainer	Old	
+Murloc Scale Breastplate	70	Drop	Old	
+Medium Leather	75	Trainer	Old	
+Cured Medium Hide	75	Trainer	Old	
+Medium Armor Kit	75	Trainer	Old	
+Black Whelp Cloak	75	Drop	Old	
+Black Whelp Tunic	75	Drop	Old	
+Brawler's Leather Gloves	75	Drop	NEW	
+Dark Leather Tunic	75	Drop	Old	
+Defender's Leather Gloves	75	Drop	NEW	
+Gray Leather Boots	75	Trainer	Old	
+Hillman's Leather Vest	75	Drop	Old	
+Stormrider's Leather Gloves	75	Drop	NEW	
+Totemic Leather Gloves	75	Drop	NEW	
+Trapper's Leather Gloves	75	Drop	NEW	
+Wisdom's Leather Gloves	75	Drop	NEW	
+Brawler's Leather Armor	80	?	NEW	
+Defender's Leather Armor	80	?	NEW	
+Stormrider's Leather Armor	80	?	NEW	
+Totemic Leather Armor	80	?	NEW	
+Trapper's Leather Armor	80	?	NEW	
+Wisdom's Leather Armor	80	?	NEW	
+Forceful Medium Armor Kit	80	Vendor	NEW	
+Mystic Medium Armor Kit	80	Vendor	NEW	
+Deviate Scale Gloves	80	Vendor	Old	
+Fine Leather Pants	80	Drop	Old	
+Brawler's Leather Boots	85	Vendor	NEW	
+Dark Leather Cloak	85	Trainer	Old	
+Defender's Leather Boots	85	Vendor	NEW	
+Stormrider's Leather Boots	85	Vendor	NEW	
+Totemic Leather Boots	85	Vendor	NEW	
+Trapper's Leather Boots	85	Vendor	NEW	
+Wisdom's Leather Boots	85	Vendor	NEW	
+Dark Leather Pants	90	Trainer	Old	
+Deviate Scale Belt	90	Quest	Old	
+Nimble Leather Gloves	95	Trainer	Old	
+Red Whelp Gloves	95	Drop	Old	
+Toughened Leather Armor	95	Trainer	Old	
+Hillman's Belt	95	Drop	Old	
+Dark Leather Gloves	95	Drop	Old	
+Brawler's Leather Hood	100	Drop	NEW	
+Dark Leather Belt	100	Trainer	Old	
+Defender's Leather Hood	100	Drop	NEW	
+Fletcher's Gloves	100	Trainer	Old	
+Stormrider's Leather Hood	100	Drop	NEW	
+Totemic Leather Hood	100	Drop	NEW	
+Trapper's Leather Hood	100	Drop	NEW	
+Wisdom's Leather Hood	100	Drop	NEW	
+Brawler's Leather Pants	105	?	NEW	
+Defender's Leather Pants	105	?	NEW	
+Stormrider's Leather Pants	105	?	NEW	
+Totemic Leather Pants	105	?	NEW	
+Trapper's Leather Pants	105	?	NEW	
+Wisdom's Leather Pants	105	?	NEW	
+Hillman's Shoulders	105	Trainer	Old	
+Brawler's Leather Tunic	110	Vendor	NEW	
+Defender's Leather Tunic	110	Vendor	NEW	
+Earthen Leather Shoulders	110	Vendor	Old	
+Herbalist's Gloves	110	Drop	Old	
+Hillman's Leather Boots	110	Drop	NEW	
+Stormrider's Leather Tunic	110	Vendor	NEW	
+Totemic Leather Tunic	110	Vendor	NEW	
+Toughened Leather Gloves	110	Trainer	Old	
+Trapper's Leather Tunic	110	Vendor	NEW	
+Wisdom's Leather Tunic	110	Vendor	NEW	
+Dark Leather Shoulders	115	Drop	Old	
+Pilferer's Gloves	115	Drop	Old	
+Heavy Earthen Gloves	120	Drop	Old	
+Hillman's Leather Gloves	120	Trainer	Old	
+Heavy Leather	125	Trainer	Old	
+Cured Heavy Hide	125	Trainer	Old	
+Heavy Armor Kit	125	Trainer	Old	
+Heavy Leather Ammo Pouch	125	Trainer	Old	
+Heavy Quiver	125	Trainer	Old	
+Hillman's Cloak	125	Trainer	Old	
+Barbaric Gloves	125	Drop	Old	
+Brawler's Leather Legguards	125	Drop	NEW	
+Defender's Leather Kilt	125	Drop	NEW	
+Stormrider's Leather Kilt	125	Drop	NEW	
+Totemic Leather Leggings	125	Drop	NEW	
+Trapper's Leather Legguards	125	Drop	NEW	
+Wisdom's Leather Leggings	125	Drop	NEW	
+Brawler's Leather Helm	130	?	NEW	
+Defender's Leather Helm	130	?	NEW	
+Stormrider's Leather Helm	130	?	NEW	
+Totemic Leather Helm	130	?	NEW	
+Trapper's Leather Helm	130	?	NEW	
+Wisdom's Leather Helm	130	?	NEW	
+Green Leather Armor	130	Vendor	Old	
+Barbaric Bracers	130	Vendor	Old	
+Forceful Heavy Armor Kit	135	Vendor	NEW	
+Green Leather Belt	135	Trainer	Old	
+Guardian Pants	135	Trainer	Old	
+Mystic Heavy Armor Kit	135	Vendor	NEW	
+Tanning Rack	140	Drop	NEW	
+Dusky Leather Leggings	140	Drop	Old	
+Raptor Hide Belt	140	Drop	Old	
+Raptor Hide Harness	140	Drop	Old	
+Barbaric Leggings	145	Vendor	Old	
+Guardian Belt	145	Drop	Old	
+Thick Murloc Armor	145	Drop	Old	
+Heavy Leather Ball	150	Vendor	Old	
+Mender's Leather Belt	150	Vendor	NEW	
+Prowler's Leather Belt	150	Vendor	NEW	
+Skirmisher's Leather Belt	150	Vendor	NEW	
+Skulker's Leather Belt	150	Vendor	NEW	
+Skycaller's Leather Belt	150	Vendor	NEW	
+Stalker's Leather Belt	150	Vendor	NEW	
+Warden's Leather Belt	150	Vendor	NEW	
+Barbaric Shoulders	150	Trainer	Old	
+Dusky Leather Armor	150	Trainer	Old	
+Green Whelp Armor	150	Drop	Old	
+Guardian Armor	150	Drop	Old	
+Frost Leather Cloak	155	Trainer	Old	
+Green Leather Bracers	155	Trainer	Old	
+Void-Touched Leather Gauntlets	160	?	Old	
+Void-Touched Leather Gloves	160	?	Old	
+Dusky Bracers	160	Trainer	Old	
+Gem-studded Leather Belt	160	Drop	Old	
+Guardian Cloak	160	Drop	Old	
+Guardian Pants	160	Trainer	Old	
+Barbaric Harness	165	Trainer	Old	
+Gloves of the Greatfather	165	Drop	Old	
+Green Whelp Bracers	165	Vendor	Old	
+Guardian Gloves	165	Trainer	Old	
+Murloc Scale Bracers	165	Drop	Old	
+Dusky Belt	170	Trainer	Old	
+Guardian Belt	170	Drop	Old	
+Guardian Leather Bracers	170	Drop	Old	
+Cured Thick Hide	175	Trainer	Old	
+Thick Leather	175	Trainer	Old	
+Azure Gustwoven Hood	175	Vendor	NEW	
+Azure Gustwoven Spaulders	175	Vendor	NEW	
+Azure Windraveled Cover	175	Vendor	NEW	
+Azure Windraveled Drapes	175	Vendor	NEW	
+Cloudy Gustwoven Hood	175	Vendor	NEW	
+Cloudy Gustwoven Spaulders	175	Vendor	NEW	
+Cloudy Windraveled Cover	175	Vendor	NEW	
+Cloudy Windraveled Drapes	175	Vendor	NEW	
+Shadowskin Gloves	175	Vendor	Old	
+Barbaric Belt	175	Drop	Old	
+Comfortable Leather Hat	175	Drop	Old	
+Dusky Boots	175	Drop	Old	
+Mender's Leather Gloves	175	Vendor	NEW	
+Prowler's Leather Gloves	175	Vendor	NEW	
+Skirmisher's Leather Gloves	175	Vendor	NEW	
+Skulker's Leather Gloves	175	Vendor	NEW	
+Skycaller's Leather Gloves	175	Vendor	NEW	
+Stalker's Leather Gloves	175	Vendor	NEW	
+Swift Boots	175	Drop	Old	
+Thick Armor Kit	175	Trainer	Old	
+Warden's Leather Gloves	175	Vendor	NEW	
+Nightscape Headband	180	Trainer	Old	
+Nightscape Tunic	180	Trainer	Old	
+Turtle Scale Gloves	180	Drop	Old	
+Forceful Thick Armor Kit	185	Vendor	NEW	
+Mystic Thick Armor Kit	185	Quest	NEW	
+Nightscape Shoulders	185	Vendor	Old	
+Turtle Scale Bracers	185	Trainer	Old	
+Turtle Scale Breastplate	185	Trainer	Old	
+Big Voodoo Robe	190	Drop	Old	
+Big Voodoo Mask	195	Drop	Old	
+Guardian Leather Bracers	195	Drop	Old	
+Tough Scorpid Bracers	195	Drop	Old	
+Tough Scorpid Breastplate	195	Drop	Old	
+Wild Leather Shoulders	195	Quest	Old	
+Faintly Glowing Leather	200	Vendor	Old	
+Mender's Leather Shoes	200	Drop	NEW	
+Mender's Mail Boots	200	Drop	NEW	
+Prowler's Leather Shoes	200	?	NEW	
+Skirmisher's Mail Boots	200	?	NEW	
+Skulker's Leather Shoes	200	?	NEW	
+Skycaller's Leather Shoes	200	Drop	NEW	
+Skycaller's Mail Boots	200	?	NEW	
+Stalker's Mail Boots	200	?	NEW	
+Warden's Leather Shoes	200	Drop	NEW	
+Quickdraw Quiver	200	Trainer	Old	
+Thick Leather Ammo Pouch	200	Trainer	Old	
+Tough Scorpid Gloves	200	Drop	Old	
+Wild Leather Helmet	200	Quest	Old	
+Wild Leather Vest	200	Quest	Old	
+Nightscape Pants	205	Trainer	Old	
+Turtle Scale Gloves	205	Drop	Old	
+Turtle Scale Helm	205	Trainer	Old	
+Mender's Mail Shoulders	210	Vendor	NEW	
+Skirmisher's Mail Shoulders	210	Vendor	NEW	
+Skycaller's Mail Shoulders	210	Vendor	NEW	
+Stalker's Mail Shoulders	210	Vendor	NEW	
+Mender's Leather Shoulders	210	Vendor	NEW	
+Nightscape Boots	210	Trainer	Old	
+Prowler's Leather Shoulders	210	Vendor	NEW	
+Skulker's Leather Shoulders	210	Vendor	NEW	
+Skycaller's Leather Shoulders	210	Vendor	NEW	
+Tough Scorpid Boots	210	Drop	Old	
+Turtle Scale Breastplate	210	Trainer	Old	
+Turtle Scale Leggings	210	Trainer	Old	
+Warden's Leather Shoulders	210	Vendor	NEW	
+Big Voodoo Pants	215	Drop	Old	
+Big Voodoo Cloak	215	Drop	Old	
+Big Voodoo Robe	215	Drop	Old	
+Tough Scorpid Shoulders	215	Drop	Old	
+Big Voodoo Mask	220	Drop	Old	
+Tough Scorpid Leggings	220	Drop	Old	
+Wild Leather Boots	220	Quest	Old	
+Dragonscale Gauntlets	225	Trainer	Old	
+Mender's Mail Bracers	225	Vendor	NEW	
+Skirmisher's Mail Bracers	225	Vendor	NEW	
+Skycaller's Mail Bracers	225	Vendor	NEW	
+Stalker's Mail Bracers	225	Vendor	NEW	
+Wolfshead Helm	225	?	Old	
+Rugged Leather	225	Trainer	Old	
+Cured Rugged Hide	225	Trainer	Old	
+Glowing Gneuro-Linked Cowl	225	Vendor	Old	
+Glowing Hyperconductive Scale Coif	225	Vendor	Old	
+Gneuro-Conductive Channeler's Hood	225	Vendor	Old	
+Rad-Resistant Scale Hood	225	Vendor	Old	
+Rugged Armor Kit	225	Trainer	Old	
+Mender's Leather Bracers	225	Vendor	NEW	
+Prowler's Leather Bracers	225	Vendor	NEW	
+Skulker's Leather Bracers	225	Vendor	NEW	
+Skycaller's Leather Bracers	225	Vendor	NEW	
+Tough Scorpid Helm	225	Drop	Old	
+Warden's Leather Bracers	225	Vendor	NEW	
+Wild Leather Cloak	225	Quest	Old	
+Wild Leather Leggings	225	Quest	Old	
+Gauntlets of the Sea	230	?	Old	
+Charged Scorpid Belt	230	?	NEW	
+Supple Scorpid Boots	230	?	NEW	
+Forceful Rugged Armor Kit	235	Vendor	NEW	
+Mystic Rugged Armor Kit	235	Vendor	NEW	
+Blue Suede Shoes	235	?	NEW	
+Green Dragonscale Breastplate	235	Vendor	Old	
+Mender's Leather Boots	235	Vendor	NEW	
+Mender's Mail Sabatons	235	Vendor	NEW	
+Prowler's Leather Boots	235	Vendor	NEW	
+Skirmisher's Mail Sabatons	235	Vendor	NEW	
+Skulker's Leather Boots	235	Vendor	NEW	
+Skycaller's Leather Boots	235	Vendor	NEW	
+Skycaller's Mail Sabatons	235	Vendor	NEW	
+Stalker's Mail Sabatons	235	Vendor	NEW	
+Tooled Leather Belt	235	?	NEW	
+Warden's Leather Boots	235	Vendor	NEW	
+Wicked Leather Gauntlets	235	Vendor	Old	
+Blue Suede Gloves	240	?	NEW	
+Charged Scorpid Helm	240	?	NEW	
+Chimeric Gloves	240	Vendor	Old	
+Heavy Scorpid Vest	240	Drop	Old	
+Supple Scorpid Leggings	240	?	NEW	
+Tooled Leather Boots	240	?	NEW	
+Wicked Leather Bracers	240	Drop	Old	
+Green Dragonscale Leggings	245	Drop	Old	
+Ironfeather Shoulders	245	Vendor	Old	
+Living Shoulders	245	Vendor	Old	
+Runic Leather Gauntlets	245	Drop	Old	
+Volcanic Leggings	245	Drop	Old	
+Cacophonous Chain Shoulderguards	250	?	Old	
+Membrane of Dark Neurosis	250	?	Old	
+Paranoia Mantle	250	?	Old	
+Screaming Chain Pauldrons	250	?	Old	
+Shoulderpads of Obsession	250	?	Old	
+Shrieking Spaulders	250	?	Old	
+Wailing Chain Mantle	250	?	Old	
+Feathered Breastplate	250	?	Old	
+Helm of Fire	250	?	Old	
+Mender's Leather Gauntlets	250	?	NEW	
+Mender's Mail Gauntlets	250	?	NEW	
+Prowler's Leather Gauntlets	250	?	NEW	
+Skirmisher's Mail Gauntlets	250	?	NEW	
+Skulker's Leather Gauntlets	250	?	NEW	
+Skycaller's Leather Gauntlets	250	?	NEW	
+Skycaller's Mail Gauntlets	250	?	NEW	
+Stalker's Mail Gauntlets	250	?	NEW	
+Warden's Leather Gauntlets	250	?	NEW	
+Scarlet Huntsman's Clasp	250	Drop	Old	
+Scarlet Huntsman's Wristguards	250	Drop	Old	
+Scarlet Infiltrator's Belt	250	Drop	Old	
+Scarlet Infiltrator's Bracers	250	Drop	Old	
+Charged Scorpid Shoulders	250	?	NEW	
+Chimeric Boots	250	Drop	Old	
+Frostsaber Boots	250	Vendor	Old	
+Heavy Scorpid Gauntlets	250	Drop	Old	
+Mender's Leather Waistguard	250	Vendor	NEW	
+Mender's Mail Belt	250	Vendor	NEW	
+Prowler's Leather Waistguard	250	Vendor	NEW	
+Runic Leather Bracers	250	Drop	Old	
+Skirmisher's Mail Belt	250	Vendor	NEW	
+Skulker's Leather Waistguard	250	Vendor	NEW	
+Skycaller's Leather Waistguard	250	Vendor	NEW	
+Skycaller's Mail Belt	250	Vendor	NEW	
+Stalker's Mail Belt	250	Vendor	NEW	
+Stormshroud Pants	250	Vendor	Old	
+Supple Scorpid Bracers	250	?	NEW	
+Warbear Harness	250	Drop	Old	
+Warden's Leather Waistguard	250	Vendor	NEW	
+Dragonscale Breastplate	255	Trainer	Old	
+Heavy Scorpid Bracers	255	Vendor	Old	
+Blue Suede Pants	255	?	NEW	
+Charged Scorpid Bracers	255	?	NEW	
+Charged Scorpid Gauntlets	255	?	NEW	
+Chimeric Leggings	255	Drop	Old	
+Heavy Scorpid Belt	255	Drop	Old	
+Heavy Scorpid Boots	255	?	NEW	
+Runic Leather Belt	255	Drop	Old	
+Supple Scorpid Belt	255	?	NEW	
+Supple Scorpid Shoulders	255	?	NEW	
+Tooled Leather Armor	255	Vendor	NEW	
+Wicked Leather Headband	255	Drop	Old	
+Scarlet Huntsman's Boots	260	Drop	Old	
+Scarlet Huntsman's Handguards	260	Drop	Old	
+Scarlet Infiltrator's Gloves	260	Drop	Old	
+Scarlet Infiltrator's Shoes	260	Drop	Old	
+Blue Dragonscale Breastplate	260	Vendor	Old	
+Blue Suede Shoulders	260	?	NEW	
+Charged Scorpid Vest	260	?	NEW	
+Frostsaber Leggings	260	Drop	Old	
+Heavy Scorpid Leggings	260	Drop	Old	
+Living Green Dragonscale Breastplate	260	Vendor	Old	
+Living Leggings	260	Drop	Old	
+Stormshroud Armor	260	Drop	Old	
+Supple Scorpid Helm	260	?	NEW	
+Tooled Leather Gauntlets	260	?	NEW	
+Volcanic Breastplate	260	Drop	Old	
+Warbear Woolies	260	Vendor	Old	
+Wicked Leather Boots	260	?	NEW	
+Black Dragonscale Breastplate	265	Vendor	Old	
+Blue Suede Armor	265	Quest	NEW	
+Chimeric Vest	265	Drop	Old	
+Dawn Treaders	265	Vendor	Old	
+Devilsaur Gauntlets	265	Vendor	Old	
+Ironfeather Breastplate	265	Drop	Old	
+Might of the Timbermaw	265	Vendor	Old	
+Runic Leather Headband	265	Vendor	Old	
+Tooled Leather Crown	265	?	NEW	
+Wicked Leather Pants	265	Drop	Old	
+Wildthorn Mail	270	Drop	Old	
+Scarlet Huntsman's Legguards	270	Drop	Old	
+Scarlet Infiltrator's Trousers	270	Drop	Old	
+Blue Dragonscale Shoulders	270	Drop	Old	
+Blue Suede Belt	270	?	NEW	
+Charged Scorpid Leggings	270	?	NEW	
+Frostsaber Gloves	270	Drop	Old	
+Heavy Scorpid Helm	270	Vendor	Old	
+Living Green Dragonscale Leggings	270	?	Old	
+Masterwork Volcanic Leggings	270	Drop	Old	
+Stormshroud Shoulders	270	Drop	Old	
+Supple Scorpid Vest	270	Vendor	NEW	
+Tooled Leather Bracers	270	?	NEW	
+Wicked Leather Shoulders	270	?	NEW	
+Living Green Dragonscale Gauntlets	270	?	Old	
+Black Dragonscale Shoulders	270	Drop	Old	
+Scarlet Ammo Pouch	275	?	Old	
+Scarlet Quiver	275	?	Old	
+Blue Suede Bracers	275	?	NEW	
+Runic Leather Pants	275	Drop	Old	
+Tooled Leather Epaulets	275	?	NEW	
+Wicked Leather Belt	275	Drop	Old	
+Green Dragonscale Gauntlets	280	Trainer	Old	
+Scarlet Huntsman's Chain	280	Drop	Old	
+Scarlet Huntsman's Coif	280	Drop	Old	
+Scarlet Huntsman's Pauldrons	280	Drop	Old	
+Scarlet Infiltrator's Bandana	280	Drop	Old	
+Scarlet Infiltrator's Shoulderpads	280	Drop	Old	
+Scarlet Infiltrator's Vest	280	Drop	Old	
+Blue Suede Hat	280	?	NEW	
+Charged Scorpid Boots	280	?	NEW	
+Heavy Scorpid Shoulders	280	Drop	Old	
+Supple Scorpid Sabatons	280	?	NEW	
+Tooled Leather Pants	280	?	NEW	
+Volcanic Shoulders	280	Drop	Old	
+Wicked Leather Armor	280	Drop	Old	
+Gordok Ogre Suit	285	?	Old	
+Synthetic Gordok Ogre Suit	285	?	Old	
+Bileblister Claws	285	?	NEW	
+Broodwatcher's Clenchers	285	?	NEW	
+Hivethrasher's Claws	285	?	NEW	
+Scalegut Clenchers	285	?	NEW	
+Honed Blue Dragonscale Breastplate	285	Vendor	Old	
+Masterwork Volcanic Breastplate	285	Drop	Old	
+Runic Leather Armor	285	Drop	Old	
+Runic Leather Shoulders	285	Drop	Old	
+Winter Boots	285	?	NEW	
+Heavy Timbermaw Belt	290	Vendor	Old	
+Bileblister Girdle	290	?	NEW	
+Broodwatcher's Belt	290	?	NEW	
+Hivethrasher's Girdle	290	?	NEW	
+Scalegut Belt	290	?	NEW	
+Black Dragonscale Leggings	290	Drop	Old	
+Devilcore Gauntlets	290	Drop	Old	
+Devilsaur Leggings	290	Drop	Old	
+Frostsaber Tunic	290	Drop	Old	
+Girdle of Insight	290	Drop	Old	
+Hardened Black Dragonscale Breastplate	290	Vendor	Old	
+Living Breastplate	290	Drop	Old	
+Mongoose Boots	290	Drop	Old	
+Red Dragonscale Breastplate	290	Drop	Old	
+Stormshroud Gloves	290	Drop	Old	
+Swift Flight Bracers	290	Drop	Old	
+Storm Gauntlets	295	Drop	Old	
+Bileblister Boots	295	?	NEW	
+Broodwatcher's Treaders	295	?	NEW	
+Hivethrasher's Boots	295	?	NEW	
+Scalegut Treaders	295	?	NEW	
+Corehound Boots	295	Vendor	Old	
+Honed Blue Dragonscale Shoulders	295	Drop	Old	
+Timbermaw Brawlers	295	Vendor	Old	
+Helm of the Great Chief	300	Drop	Old	
+Invulnerable Mail	300	Drop	Old	
+Sewing Machine	300	?	NEW	
+Heavy Timbermaw Boots	300	Vendor	Old	
+Elderwild Pants	300	?	NEW	
+Elderwild Waistcord	300	?	NEW	
+Eternity Pauldrons	300	?	NEW	
+Mourning Handguards	300	?	NEW	
+Outlaw's Collar	300	?	NEW	
+Tranquil Wristguards	300	?	NEW	
+Wild Leather Armor Kit	300	?	NEW	
+Blue Dragonscale Leggings	300	Trainer	Old	
+Golden Mantle of the Dawn	300	Vendor	Old	
+Grimstitch Boots	300	Vendor	NEW	
+Grimstitch Gloves	300	Vendor	NEW	
+Grimstitch Pants	300	Vendor	NEW	
+Grimstitch Spaulders	300	Vendor	NEW	
+Grovekeeper Boots	300	Vendor	NEW	
+Grovekeeper Gauntlets	300	Vendor	NEW	
+Grovekeeper Grips	300	Vendor	NEW	
+Grovekeeper Handguards	300	Vendor	NEW	
+Grovekeeper Kilt	300	Vendor	NEW	
+Grovekeeper Leggings	300	Vendor	NEW	
+Grovekeeper Legguards	300	Vendor	NEW	
+Grovekeeper Mantle	300	Vendor	NEW	
+Grovekeeper Mitts	300	Vendor	NEW	
+Grovekeeper Pauldrons	300	Vendor	NEW	
+Grovekeeper Sandals	300	Vendor	NEW	
+Grovekeeper Shoulderpads	300	Vendor	NEW	
+Grovekeeper Spaulders	300	Vendor	NEW	
+Grovekeeper Stompers	300	Vendor	NEW	
+Grovekeeper Treads	300	Vendor	NEW	
+Grovekeeper Trousers	300	Vendor	NEW	
+Spiritcaller Boots	300	Vendor	NEW	
+Spiritcaller Epaulets	300	Vendor	NEW	
+Spiritcaller Gauntlets	300	Vendor	NEW	
+Spiritcaller Gloves	300	Vendor	NEW	
+Spiritcaller Greaves	300	Vendor	NEW	
+Spiritcaller Grips	300	Vendor	NEW	
+Spiritcaller Kilt	300	Vendor	NEW	
+Spiritcaller Leggings	300	Vendor	NEW	
+Spiritcaller Mantle	300	Vendor	NEW	
+Spiritcaller Pants	300	Vendor	NEW	
+Spiritcaller Spaulders	300	Vendor	NEW	
+Spiritcaller Treads	300	Vendor	NEW	
+Wildstalker's Gauntlets	300	Vendor	NEW	
+Wildstalker's Greaves	300	Vendor	NEW	
+Wildstalker's Legguards	300	Vendor	NEW	
+Wildstalker's Spaulders	300	Vendor	NEW	
+Black Dragonscale Boots	300	Vendor	Old	
+Black Dragonscale Helm	300	?	NEW	
+Blood Tiger Breastplate	300	Vendor	Old	
+Blood Tiger Shoulders	300	Vendor	Old	
+Blue Dragonscale Helm	300	?	NEW	
+Brilliant Chromatic Cloak	300	Drop	Old	
+Chromatic Cloak	300	Drop	Old	
+Chromatic Gauntlets	300	Vendor	Old	
+Core Armor Kit	300	Drop	Old	
+Corehound Belt	300	Vendor	Old	
+Dawn Armor	300	?	NEW	
+Devilcore Leggings	300	Drop	Old	
+Girdle of Arcane Insight	300	Drop	Old	
+Hardened Black Dragonscale Leggings	300	Drop	Old	
+Hardened Black Dragonscale Shoulders	300	Drop	Old	
+Hide of the Wild	300	Drop	Old	
+Ironfeather Leggings	300	?	NEW	
+Lava Belt	300	Vendor	Old	
+Living Crown	300	?	NEW	
+Mastercrafted Shifting Cloak	300	Drop	Old	
+Masterwork Volcanic Shoulders	300	Drop	Old	
+Molten Belt	300	Vendor	Old	
+Molten Helm	300	Vendor	Old	
+Primal Batskin Bracers	300	Vendor	Old	
+Primal Batskin Gloves	300	Vendor	Old	
+Primal Batskin Jerkin	300	Vendor	Old	
+Pristine Scorpid Leggings	300	?	NEW	
+Red Dragonscale Leggings	300	?	NEW	
+Shifting Cloak	300	Drop	Old	
+Swift Flight Vambraces	300	Drop	Old	
+Timbermaw Tunic	300	?	NEW	
+Warbear Helm	300	?	NEW	
+Spitfire Gauntlets	305	?	Old	
+Sandstalker Bracers	310	?	Old	
+Sandstalker Breastplate	310	?	Old	
+Sandstalker Gauntlets	310	?	Old	
+Spitfire Bracers	310	?	Old	
+Spitfire Breastplate	310	?	Old	
+Bramblewood Belt	320	?	Old	
+Bramblewood Belt	320	?	Old	
+Bramblewood Boots	320	?	Old	
+Bramblewood Boots	320	?	Old	
+Bramblewood Helm	320	?	Old	
+Bramblewood Helm	320	?	Old	
+Dreamscale Breastplate	320	?	Old	
+Dreamscale Breastplate	320	?	Old	
+Dreamscale Kilt	320	?	Old	
+Glowing Chitin Armor Kit	320	?	Old	
+Honed Blue Dragonscale Leggings	320	?	Old	
+Icy Scale Bracers	320	?	Old	
+Icy Scale Bracers	320	?	Old	
+Icy Scale Breastplate	320	?	Old	
+Icy Scale Breastplate	320	?	Old	
+Icy Scale Gauntlets	320	?	Old	
+Icy Scale Gauntlets	320	?	Old	
+Onyxia Scale Cloak	320	?	Old	
+Polar Bracers	320	?	Old	
+Polar Bracers	320	?	Old	
+Polar Gloves	320	?	Old	
+Polar Gloves	320	?	Old	
+Polar Tunic	320	?	Old	
+Polar Tunic	320	?	Old	
+Razorbramble Cowl	320	?	Old	
+Razorbramble Leathers	320	?	Old	
+Razorbramble Shoulderpads	320	?	Old	
+Sandstalker Bracers	320	?	Old	
+Sandstalker Breastplate	320	?	Old	
+Sandstalker Gauntlets	320	?	Old	
+Sharpened Chitin Armor Kit	320	?	Old	
+Spitfire Bracers	320	?	Old	
+Spitfire Breastplate	320	?	Old	
+Spitfire Gauntlets	320	?	Old	

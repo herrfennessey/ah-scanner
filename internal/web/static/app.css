@@ -578,3 +578,26 @@ kbd { font: 12px var(--ui); color: var(--dim); border: 1px solid var(--line-hi);
 .up-spec-menu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 190px; padding: 4px; background: #0d0b09; border: 1px solid var(--gold-deep); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.6); }
 .up-spec-menu button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 6px 8px; background: none; border: 0; border-radius: 6px; color: inherit; font: inherit; cursor: pointer; text-align: left; }
 .up-spec-menu button:hover, .up-spec-menu button[aria-selected="true"] { background: var(--bg-raise); }
+
+/* professions: recipe pricing */
+table.prof tr.prof-row { cursor: pointer; }
+table.prof tr.prof-row:hover td, table.prof tr.prof-row:focus-visible td { background: var(--bg-raise); }
+table.prof th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+table.prof th.sorted.asc::after { content: " ▲"; font-size: 10px; }
+table.prof th.sorted.desc::after { content: " ▼"; font-size: 10px; }
+table.prof td.pos, table.prof .pos { color: #7fd88a; }
+table.prof .neg { color: var(--up); }
+table.prof .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; white-space: nowrap; }
+.sk-cell { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sk-y { color: #ffd100; } .sk-g { color: #40bf40; } .sk-gr { color: #9d9d9d; }
+/* the trainer window's colours, from "my skill" */
+tr.sk-orange td:first-child { box-shadow: inset 3px 0 0 #ff8040; }
+tr.sk-yellow td:first-child { box-shadow: inset 3px 0 0 #ffd100; }
+tr.sk-green td:first-child { box-shadow: inset 3px 0 0 #40bf40; }
+tr.sk-grey td:first-child { box-shadow: inset 3px 0 0 #808080; }
+tr.prof-detail > td { background: var(--bg-raise); padding: 12px 14px; }
+.prof-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+.prof-detail-grid h4 { margin: 0 0 6px; font-size: 13.5px; }
+.prof-house dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.prof-house dt { color: var(--dim); }
+.prof-house dd { margin: 0; }
