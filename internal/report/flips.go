@@ -848,16 +848,23 @@ func bestPlay(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, all
 	return Flip{}, why
 }
 
-// planOne decides one item on one route for one play. reason is "" (a flip), "slow", "gap",
-// "budget", "falling", "unproven" or "deposit".
-func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, houseFront *FrontStat, maxSpend int64, o playOptions) (Flip, string) {
+// resale is what the resale side of a flip allows, before any listing to buy is looked at.
+type resale struct {
+	ceiling, allyPrice, refFair int64
+	rate, salesDay, minROI, dep float64
+	premium                     bool
+	why                         string
+}
+
+// resaleTerms applies the resale gates of a route and play: how fast and at what price the item
+// resells, the minimum return and the deposit per unit. reason is "" or "slow", "falling", "gap".
+func resaleTerms(it FlipItem, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, o playOptions) (resale, string) {
 	var rate float64 // units/day the resale market absorbs (floor)
 	var salesDay float64
 	var ceiling int64 // highest sensible resale price
 	var allyPrice int64
 	var refFair int64 // market value the resale is judged against for a slide
 	var why string
-	window := o.p.WindowHours / 24
 	// Horde → Blackwater with Blackwater's own purchases on record: judged on Blackwater alone.
 	// Its buyers often pay well over either home price for cheap goods (convenience: Coarse
 	// Thread ~89c on Blackwater against 12c at both homes, the purchases not reposts), so the
@@ -874,21 +881,21 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 	case kind == "alliance" && !premium:
 		// Rule: the Alliance must buy it fast, and pay more at home than our Blackwater price.
 		if ally == nil || !ally.Tracked {
-			return Flip{}, "slow"
+			return resale{}, "slow"
 		}
 		a := it.Houses["alliance"]
 		if a == nil || a.Sales < 5 || a.SalesPerDay < max(3, o.minSales) || (s.Volatile && !o.volatile) {
-			return Flip{}, "slow"
+			return resale{}, "slow"
 		}
 		if !o.volatile && a.Trend < fallingTrend {
-			return Flip{}, "falling"
+			return resale{}, "falling"
 		}
 		allyPrice = a.Min
 		if c := marketCeiling(a, o); c > 0 && (allyPrice == 0 || c < allyPrice) {
 			allyPrice = c
 		}
 		if allyPrice == 0 {
-			return Flip{}, "gap"
+			return resale{}, "gap"
 		}
 		ceiling = int64(float64(allyPrice) * (1 - o.AllyEdge))
 		// A resale far under market value means a slide: judged against the lower of the two
@@ -902,10 +909,10 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 		why = fmt.Sprintf("Alliance pays %s at home and buys %.0f times a day; yours on Blackwater is cheaper", Gold(allyPrice), a.SalesPerDay)
 	default: // relist, cross and the Blackwater premium
 		if s.Sales < 5 || s.SalesPerDay < o.minSales || (s.Volatile && !o.volatile) || s.Fair == 0 {
-			return Flip{}, "slow"
+			return resale{}, "slow"
 		}
 		if !o.volatile && s.Evidence && s.Trend < fallingTrend {
-			return Flip{}, "falling"
+			return resale{}, "falling"
 		}
 		ceiling = marketCeiling(s, o) // never bet on the price going above what buyers pay
 		// Blackwater → Horde into a market that moved up: the 7-day value lags what Horde buyers
@@ -933,7 +940,6 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 			ceiling = home - 1
 		}
 	}
-	relist := kind == "relist"
 	// Deposit per unit on the house we sell on, for the listing this play posts: it.Deposit is
 	// for an 8-hour listing and scales with the duration (Journalator: 2h, 8h and 24h listings
 	// paid 5%, 20% and 60% of vendor value on Horde, and 5x that on Blackwater). Charging the
@@ -942,6 +948,30 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 	if sell.DepositMult > 0 {
 		dep *= sell.DepositMult
 	}
+	return resale{ceiling: ceiling, allyPrice: allyPrice, refFair: refFair, rate: rate, salesDay: salesDay,
+		minROI: minROI, dep: dep, premium: premium, why: why}, ""
+}
+
+// demandAt is units/day bought at or above p lately (half the 48-hour purchases at or above it),
+// capped at rate; rate itself without evidence.
+func demandAt(s *FlipStat, rate float64, p int64) float64 {
+	if !s.Evidence {
+		return rate
+	}
+	u, _ := atOrAbove(s.Sold48, p)
+	return math.Min(rate, float64(u)/2)
+}
+
+// planOne decides one item on one route for one play. reason is "" (a flip), "slow", "gap",
+// "budget", "falling", "unproven" or "deposit".
+func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, houseFront *FrontStat, maxSpend int64, o playOptions) (Flip, string) {
+	window := o.p.WindowHours / 24
+	r, reason := resaleTerms(it, s, buy, sell, kind, ally, o)
+	if reason != "" {
+		return Flip{}, reason
+	}
+	ceiling, allyPrice, refFair, rate, salesDay, minROI, dep, premium, why := r.ceiling, r.allyPrice, r.refFair, r.rate, r.salesDay, r.minROI, r.dep, r.premium, r.why
+	relist := kind == "relist"
 
 	// Resale price: the ceiling, or just under the cheapest competing listing. In the same house
 	// the competition is what's left after our own purchases, so iterate until stable.
@@ -1012,13 +1042,7 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 	// would have caught), or the window's sales rate when there's no evidence. Horde → Blackwater
 	// is sized to Blackwater's purchases too, never to an assumed share of the Alliance's demand
 	// (sizing to that capture left stock unsold: in the backtest the route returned 3g on 54g).
-	demand := func(p int64) float64 {
-		if !s.Evidence {
-			return rate
-		}
-		u, _ := atOrAbove(s.Sold48, p)
-		return math.Min(rate, float64(u)/2)
-	}
+	demand := func(p int64) float64 { return demandAt(s, rate, p) }
 	// Everything near our price must clear within the window: our units and the competition.
 	clearCap = int64(rate * window)
 	if clearCap < 1 {
