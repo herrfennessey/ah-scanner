@@ -347,7 +347,29 @@ Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
 - **Holding past cost** (the floor after the cut and deposit is under what you paid) shows the
   window's end: only a new floor at the next sync can change that answer.
 
-Install (the client needs a full restart the first time, `/reload` after that):
+### Live deals at the auction house
+
+Scan at the auction house (an Auctionator full scan, a shopping list or a plain search) and a
+small window lists what's worth flipping right now, most profit first:
+`Thunderwood ×40 at 1g20s (limit 1g45s), resell ~1g80s on Horde, hold  +38g`. Click a row to
+search that item and buy it yourself; nothing is bought for you.
+
+- **Where the limits come from.** After each publish the collector runs the flip planner's resale
+  rules (casual style, budget ignored) for every item with 5+ certain sales, whatever is listed
+  now: the resale price on the best house, the units its buyers take within the play's window
+  (less what's already listed near that price), and the most a unit may cost. The addon only
+  compares live prices with these, fills cheapest first up to the cap, and shows deals making at
+  least 1g (`minprofit` in the data, so it changes without an addon update).
+- **Which house.** A Horde auctioneer means Horde; a factionless one in Booty Bay means Blackwater.
+  Anywhere else the window says the house is unknown: `/ahc house horde|blackwater` sets it until
+  you close the auction house.
+- **Between full scans** (the game allows one every 15 minutes), search the **AHC Watch**
+  Auctionator shopping list, rebuilt at login from the items with limits.
+- Results pile up over a visit (search pages add up, a repeated search replaces the item) and
+  reset when the auction house closes. No window when the file is more than 6 hours old.
+
+Install (the client needs a full restart the first time and whenever `AHC.toc` changes, `/reload`
+after that):
 
 ```sh
 ln -s "$PWD/addon/AHC" "/Applications/World of Warcraft/_forever_/Interface/AddOns/AHC"
@@ -360,7 +382,7 @@ launchctl load ~/Library/LaunchAgents/com.ahc.addon-sync.plist
 
 New data takes effect at your next `/reload` or login; `bash deploy/addon-sync.sh` syncs by hand
 (`AHC_URL`, `AHC_ADDON_DIR`), and the job logs to `/tmp/ahc-addon-sync.log`. Tests:
-`lua addon/AHC/test/decide_test.lua`, `bash deploy/addon-sync_test.sh`.
+`for f in addon/AHC/test/*_test.lua; do lua "$f"; done`, `bash deploy/addon-sync_test.sh`.
 
 ## Connect Claude (MCP)
 

@@ -1,0 +1,123 @@
+-- DealsUI.lua against stubbed WoW globals: lua addon/AHC/test/dealsui_test.lua (from the repo root).
+local dir = arg[0]:match("^(.*)/test/[^/]+$") or "addon/AHC"
+local failures = 0
+local function eq(name, got, want)
+  if got ~= want then
+    failures = failures + 1
+    print(("FAIL %s: got %s, want %s"):format(name, tostring(got), tostring(want)))
+  end
+end
+
+-- WoW stubs: frames that remember text, visibility and scripts.
+local frames = {}
+local function fontString()
+  local fs = {}
+  function fs:SetText(t) self.text = t end
+  function fs:GetText() return self.text end
+  local noop = function() end
+  fs.SetPoint, fs.SetJustifyH, fs.SetWidth, fs.SetWordWrap = noop, noop, noop, noop
+  return fs
+end
+CreateFrame = function(kind, name)
+  local f = {kind = kind, events = {}, scripts = {}, shown = true}
+  local noop = function() end
+  for _, m in ipairs({"SetSize", "SetPoint", "ClearAllPoints", "SetMovable", "EnableMouse", "RegisterForDrag",
+    "SetBackdrop", "SetFrameStrata", "SetClampedToScreen", "SetHighlightTexture", "StartMoving", "StopMovingOrSizing"}) do
+    f[m] = noop
+  end
+  function f:RegisterEvent(e) self.events[e] = true end
+  function f:SetScript(s, fn) self.scripts[s] = fn end
+  function f:Show() self.shown = true end
+  function f:Hide() self.shown = false end
+  function f:IsShown() return self.shown end
+  function f:CreateFontString() return fontString() end
+  if name then _G[name] = f end
+  frames[#frames + 1] = f
+  return f
+end
+UIParent = CreateFrame("Frame")
+local function fire(event, ...)
+  for _, f in ipairs(frames) do
+    if f.events[event] and f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end
+  end
+end
+local subzone = "Booty Bay"
+GetSubZoneText = function() return subzone end
+time = os.time
+local queried
+QueryAuctionItems = function(...) queried = {...} end
+CanSendAuctionQuery = function() return true end
+
+local now = os.time()
+AHC_DATA = {v = 2, generated = now - 35 * 60, start = now, cut = {}, items = {}, minprofit = 10000,
+  deals = {[2] = {nm = "Thunderwood", b = {}}, [1] = {nm = "Aardvark Hide", b = {}}}}
+
+dofile(dir .. "/Deals.lua")
+AHC.Visit = {house = 116, listings = {}}
+dofile(dir .. "/DealsUI.lua")
+
+local F = AHC.DealsFrame
+eq("ShowDeals is the deals handler", AHC.OnDeals, AHC.ShowDeals)
+eq("hidden at first", F:IsShown(), false)
+
+local rows = {}
+for i = 1, 12 do
+  rows[i] = {id = i, name = "Item " .. i, units = i, price = 100, limit = 200, sell = 300, sellHouse = 113, play = "hold",
+    profit = 100000 - i}
+end
+AHC.ShowDeals(rows)
+eq("shown", F:IsShown(), true)
+eq("header", F.title:GetText(), "AHC deals - Blackwater (Booty Bay), data 35 min old")
+eq("first row", F.rows[1].text:GetText(), AHC.DealLine(rows[1]))
+eq("tenth row", F.rows[10].text:GetText(), AHC.DealLine(rows[10]))
+eq("only ten rows", F.rows[11], nil)
+
+AHC.ShowDeals({rows[1]})
+eq("second row hidden", F.rows[2]:IsShown(), false)
+
+AHC.Visit.house = nil
+AHC.ShowDeals({rows[1]})
+eq("unknown house header", F.title:GetText(), "AHC deals - house unknown: /ahc house horde|blackwater")
+AHC.Visit.house = 113
+subzone = "Orgrimmar"
+AHC.ShowDeals({rows[1]})
+eq("horde header", F.title:GetText(), "AHC deals - Horde, data 35 min old")
+
+AHC.ShowDeals({})
+eq("no deals hides", F:IsShown(), false)
+
+-- Clicking a row searches the item: the default AH search without Auctionator, exact.
+AHC.ShowDeals({rows[1]})
+F.rows[1].scripts.OnClick(F.rows[1])
+eq("searched name", queried and queried[1], "Item 1")
+eq("page 0", queried and queried[4], 0)
+eq("exact match", queried and queried[8], true)
+
+-- Closing the AH hides the window.
+fire("AUCTION_HOUSE_CLOSED")
+eq("closed hides", F:IsShown(), false)
+
+-- The watch list: no Auctionator, no error and nothing made.
+eq("watch names sorted", table.concat(AHC.WatchNames(AHC_DATA), ","), "Aardvark Hide,Thunderwood")
+eq("no data, no names", #AHC.WatchNames(nil), 0)
+local ok = pcall(fire, "PLAYER_LOGIN")
+eq("login without Auctionator", ok, true)
+
+-- With Auctionator: search through it, and make the "AHC Watch" list at login.
+local searched, made
+Auctionator = {API = {v1 = {
+  MultiSearchExact = function(caller, terms) searched = {caller, terms[1]} end,
+  ConvertToSearchString = function(_, term) return term.searchString .. (term.isExact and "!" or "") end,
+  CreateShoppingList = function(caller, name, strs) made = {caller, name, table.concat(strs, ",")} end,
+}}}
+AHC.SearchItem("Thunderwood")
+eq("Auctionator search caller", searched and searched[1], "AHC")
+eq("Auctionator search term", searched and searched[2], "Thunderwood")
+fire("PLAYER_LOGIN")
+eq("watch list name", made and made[2], "AHC Watch")
+eq("watch list items", made and made[3], "Aardvark Hide!,Thunderwood!")
+
+if failures > 0 then
+  print(failures .. " failed"); os.exit(1)
+end
+print("ok")
