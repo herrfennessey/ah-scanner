@@ -1467,11 +1467,10 @@ const houseShort = (h) => (h.name || h.faction || "").replace(/ Auction House$/,
 // skillClass is the colour the trainer window shows for a recipe at this skill: "" when unknown.
 function skillClass(r, skill) {
   if (!skill) return "";
-  if (r.learn && skill < r.learn) return "sk-locked";
   if (!r.yellow || !r.grey) return "";
   return skill >= r.grey ? "sk-grey" : skill >= r.green ? "sk-green" : skill >= r.yellow ? "sk-yellow" : "sk-orange";
 }
-const skillNum = (v, est) => v ? String(v) : `<span class="none">?</span>`;
+const skillNum = (v) => v ? String(v) : `<span class="none">?</span>`;
 function profProfit(h) {
   if (!h) return `<span class="none">—</span>`;
   if (!h.has_profit) return `<span class="none" title="${esc(PROF_STATE[h.state] || "")}">${esc(PROF_STATE_SHORT[h.state] || "—")}</span>`;
@@ -1499,7 +1498,7 @@ async function renderProfessions() {
   const gen = ++profGen;
   const f = {
     prof: store.get("profKey", "leatherworking"), skill: store.get("profSkill", 0), target: store.get("profTarget", 50),
-    hideGrey: store.get("profHideGrey", true), hideUnpriced: store.get("profHideUnpriced", false),
+    hideUnpriced: store.get("profHideUnpriced", false),
     hideOffList: store.get("profHideOffList", false), minSold: store.get("profMinSold", 0),
     sort: store.get("profSort", "profit"), dir: store.get("profDir", "desc"),
   };
@@ -1514,7 +1513,6 @@ async function renderProfessions() {
         <label>My skill <input name="skill" type="number" min="0" max="350" step="1" value="${f.skill || ""}" style="width:5em"></label>
         <label>Target profit <input name="target" type="number" min="0" step="5" value="${f.target}" style="width:5em"> s</label>
         <label>Min sold/day <input name="minSold" type="number" min="0" step="1" value="${f.minSold || ""}" style="width:4.5em"></label>
-        <label><input type="checkbox" name="hideGrey" ${f.hideGrey ? "checked" : ""}> Hide grey for me</label>
         <label><input type="checkbox" name="hideUnpriced" ${f.hideUnpriced ? "checked" : ""}> Hide without a price</label>
         <label><input type="checkbox" name="hideOffList" ${f.hideOffList ? "checked" : ""}> Hide not on Forever list</label>
       </form>
@@ -1548,7 +1546,8 @@ async function renderProfessions() {
     const items = d.items || {};
     let rows = d.rows.filter((r) => {
       const h = r.houses[0] || {};
-      if (f.hideGrey && f.skill && r.grey && f.skill >= r.grey) return false;
+      // With a skill entered, show only what can be learned now and still gives skill-ups.
+      if (f.skill && ((r.learn && f.skill < r.learn) || (r.grey && f.skill >= r.grey))) return false;
       if (f.hideUnpriced && !r.houses.some((x) => x.has_profit)) return false;
       if (f.hideOffList && !r.on_forever_list) return false;
       if (f.minSold && (h.sold_lo || 0) < f.minSold) return false;
@@ -1600,13 +1599,21 @@ async function renderProfessions() {
     }
   };
   $("#prof-form").addEventListener("submit", (e) => e.preventDefault());
+  // Skill and min sold/day apply as you type, and are remembered across loads.
+  $("#prof-form").addEventListener("input", (e) => {
+    const t = e.target;
+    if (t.name !== "skill" && t.name !== "minSold") return;
+    f[t.name] = Math.max(0, +t.value || 0);
+    store.set(t.name === "skill" ? "profSkill" : "profMinSold", f[t.name]);
+    draw();
+  });
   $("#prof-form").addEventListener("change", (e) => {
     const t = e.target;
     if (t.type === "checkbox") f[t.name] = t.checked;
     else if (t.name === "prof") f.prof = t.value;
     else f[t.name] = Math.max(0, +t.value || 0);
     store.set("profKey", f.prof); store.set("profSkill", f.skill); store.set("profTarget", f.target); store.set("profMinSold", f.minSold);
-    store.set("profHideGrey", f.hideGrey); store.set("profHideUnpriced", f.hideUnpriced); store.set("profHideOffList", f.hideOffList);
+    store.set("profHideUnpriced", f.hideUnpriced); store.set("profHideOffList", f.hideOffList);
     if (t.name === "prof" || t.name === "target") load(); else draw();
   });
   out.addEventListener("click", (e) => {

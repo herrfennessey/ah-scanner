@@ -595,7 +595,6 @@ tr.sk-orange td:first-child { box-shadow: inset 3px 0 0 #ff8040; }
 tr.sk-yellow td:first-child { box-shadow: inset 3px 0 0 #ffd100; }
 tr.sk-green td:first-child { box-shadow: inset 3px 0 0 #40bf40; }
 tr.sk-grey td:first-child { box-shadow: inset 3px 0 0 #808080; }
-tr.sk-grey td, tr.sk-locked td { opacity: .55; }
 tr.prof-detail > td { background: var(--bg-raise); padding: 12px 14px; }
 .prof-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
 .prof-detail-grid h4 { margin: 0 0 6px; font-size: 13.5px; }
