@@ -12,9 +12,13 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/store"
 )
 
-// dealTestStore: item 7 always listed at 10s on Horde (70 units, 12 left), selling 2 an hour for
+// dealTestStore: item 7 always listed at 1g on Horde (70 units, 12 left), selling 2 an hour for
 // 30 hours. Never 15% under its value, so the flip inputs skip it; the deal inputs must not.
-func dealTestStore(t *testing.T) (*store.Store, time.Time) {
+func dealTestStore(t *testing.T) (*store.Store, time.Time) { return dealTestStoreWall(t, 0) }
+
+// dealTestStoreWall adds wall units listed at 1g15s, 15% over the price: outside the band that
+// competes with a resale just under 1g.
+func dealTestStoreWall(t *testing.T, wall int64) (*store.Store, time.Time) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "ahc.db"))
 	if err != nil {
@@ -27,7 +31,10 @@ func dealTestStore(t *testing.T) (*store.Store, time.Time) {
 	const scans = 30
 	t0 := time.Now().Add(-scans * time.Hour).Unix()
 	for i := 0; i < scans; i++ {
-		cur := []listing.Listing{{AuctionID: 1, ItemID: 7, Quantity: int64(70 - 2*i), UnitPrice: 1000, TimeLeft: listing.VeryLong}}
+		cur := []listing.Listing{{AuctionID: 1, ItemID: 7, Quantity: int64(70 - 2*i), UnitPrice: 10000, TimeLeft: listing.VeryLong}}
+		if wall > 0 {
+			cur = append(cur, listing.Listing{AuctionID: 2, ItemID: 7, Quantity: wall, UnitPrice: 11500, TimeLeft: listing.VeryLong})
+		}
 		sn := store.Snapshot{HouseID: 113, Kind: listing.Commodity, FetchedAt: t0 + int64(i)*3600, SHA256: fmt.Sprint(i)}
 		if _, err := st.ApplySnapshot(ctx, sn, cur); err != nil {
 			t.Fatal(err)
@@ -62,7 +69,7 @@ func TestDealInputsKeepItemsAtNormalPrice(t *testing.T) {
 		t.Fatalf("deal inputs: %+v", in.Items)
 	}
 	s := in.Items[0].Houses["horde"]
-	if !s.Evidence || s.Sales < 5 || len(s.Book) != 0 || s.Beyond != 0 {
+	if !s.Evidence || s.Sales < 5 {
 		t.Fatalf("horde: %+v", s)
 	}
 }
@@ -142,8 +149,8 @@ func TestDealRelistPricedUnderHourlyFloor(t *testing.T) {
 		"horde": {Fair: 1200, Min: 1000, Sales: 200, SalesPerDay: 40, RobustPerDay: 500, Book: []FlipLevel{{1000, 30}}},
 	}}
 	d := findDeal(dealsFor([]FlipItem{it}, horde), horde.ID)
-	if d == nil || d.Kind != "relist" || d.SellAt != 999 {
-		t.Fatalf("%+v", d)
+	if d == nil || d.Kind != "relist" || d.SellAt != 999 || d.Near != 30 {
+		t.Fatalf("%+v (Near: the 30 listed at 10s compete with a resale at 9.99s)", d)
 	}
 }
 
@@ -164,5 +171,37 @@ func TestDealKeepsHighestNetPerBuyHouse(t *testing.T) {
 	}
 	if n != 1 || d.SellHouse != horde.ID {
 		t.Fatalf("%d deals from Blackwater, want 1 reselling on Horde: %+v", n, d)
+	}
+}
+
+// Final review: without order books the cap subtracted every listed unit, so a deep wall 15% over the
+// price wiped out the limit of a liquid item. Only supply near the resale competes.
+func TestDealCapCountsOnlySupplyNearThePrice(t *testing.T) {
+	st, now := dealTestStoreWall(t, 2000)
+	d, err := BuildAddonData(context.Background(), st, dealTestHouses, 0.2, 0.25, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dl, ok := d.Deals[7]; !ok || dl.Buy[113].Cap < 1 {
+		t.Fatalf("a wall 15%% over the price must not cancel the limit: %+v", d.Deals)
+	}
+}
+
+// Final review: a limit must also pass the planner's expected-profit gate. Listings of this item
+// that were cheapest when posted never sold, so the lot ends as leftover stock worth less than it
+// cost: PlanFlips rejects it ("deposit"), and so must PlanDeals.
+func TestDealNeedsExpectedProfit(t *testing.T) {
+	it := FlipItem{Item: 3, Name: "Thing", Houses: map[string]*FlipStat{
+		"horde": {Fair: 1200, Min: 1000, Sales: 200, SalesPerDay: 40, RobustPerDay: 500, Book: []FlipLevel{{1000, 30}},
+			Front: &FrontStat{N: 1000}},
+	}}
+	_, funnel, _ := PlanFlips(&FlipInputs{Houses: []FlipHouse{horde}, Items: []FlipItem{{Item: 3, Name: "Thing",
+		Houses: map[string]*FlipStat{"horde": {Fair: 1200, Min: 1000, Sales: 200, SalesPerDay: 40, RobustPerDay: 500,
+			Book: []FlipLevel{{500, 100}, {1000, 30}}, Front: &FrontStat{N: 1000}}}}}}, FlipOptions{Style: StyleCasual, Gold: g(1000)})
+	if fn := funnel["horde → horde"]; fn == nil || fn.Deposit != 1 {
+		t.Fatalf("the planner should reject it on expected profit: %+v", fn)
+	}
+	if d := findDeal(dealsFor([]FlipItem{it}, horde), horde.ID); d != nil {
+		t.Fatalf("no limit when the lot is expected to lose: %+v", d)
 	}
 }

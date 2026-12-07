@@ -269,8 +269,8 @@ func TestAddonLuaDeals(t *testing.T) {
 	d := PlanAddon([]AddonStats{addonTestStats(8170, 113)}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
 	d.MinProfit = 10000
 	d.Deals = map[int64]AddonDeal{8170: {Name: "Rugged Leather", Buy: map[int64]AddonDealHouse{
-		113: {MaxBuy: 900, Cap: 40, SellAt: 1200, Net: 1100, SellHouse: 113, Play: "hold"}}}}
-	want := "},\nminprofit=10000,\ndeals={\n[8170]={nm=\"Rugged Leather\",b={[113]={u=900,n=40,s=1200,h=113,e=1100,p=\"hold\"}}},\n},\n}\n"
+		113: {MaxBuy: 900, Cap: 40, SellAt: 1200, Net: 1100, SellHouse: 113, Near: 25, Play: "hold"}}}}
+	want := "},\nminprofit=10000,\ndeals={\n[8170]={nm=\"Rugged Leather\",b={[113]={u=900,n=40,s=1200,h=113,e=1100,c=25,p=\"hold\"}}},\n},\n}\n"
 	if lua := string(d.Lua()); !strings.HasSuffix(lua, want) {
 		t.Errorf("Lua ends\n%s\nwant suffix\n%s", lua[max(0, len(lua)-200):], want)
 	}

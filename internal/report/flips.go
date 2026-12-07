@@ -149,8 +149,8 @@ func BuildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 }
 
 // BuildDealInputs is BuildFlipInputs for every item with sales evidence (5+ certain sales on some
-// house), whatever is listed now, and without order books: the in-game addon judges live listings
-// against limits planned from these (PlanDeals).
+// house), whatever is listed now: the in-game addon judges live listings against limits planned
+// from these (PlanDeals). The books are what competes with the resale.
 func BuildDealInputs(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, now time.Time) (*FlipInputs, error) {
 	return buildFlipInputs(ctx, st, houses, depositRate, now, false, true)
 }
@@ -339,7 +339,7 @@ func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 
 	// Order books for kept items on tradeable houses.
 	for _, h := range houses {
-		if all || h.ViewOnly || !h.Tracked {
+		if h.ViewOnly || !h.Tracked {
 			continue
 		}
 		rows, err := bookRows(ctx, st.DB, h.ID, keep, past, at)
@@ -962,6 +962,54 @@ func demandAt(s *FlipStat, rate float64, p int64) float64 {
 	return math.Min(rate, float64(u)/2)
 }
 
+// outlook is a lot's expected profit over the play's listing rounds, with the odds behind it.
+type outlook struct {
+	expected                             int64
+	chance, under, soldOut, visits, days float64
+}
+
+// playOutlook weighs the listing rounds of the play: each sells with the measured chance; one that
+// doesn't may be undercut (and relisted, for the plays that relist). Stock left at the end of the
+// window is valued at the going price. demand is units/day bought at or above sellAt.
+func playOutlook(s *FlipStat, houseFront *FrontStat, sell FlipHouse, o playOptions, sellAt, upTo, units, competing int64,
+	demand float64, gross, cost, depositAtRisk, profit int64) outlook {
+	days := float64(units+competing) / math.Max(demand, 1e-9)
+	// The fallback table is measured over 12 hours: scaled to the round, as if each hour were
+	// an equal, independent chance.
+	fallback := 1 - math.Pow(1-sellChance(sell.Faction, days), o.p.CheckHours/12)
+	chance := frontChance(s, houseFront, o.p.CheckHours, fallback)
+	under := 0.0 // a hold never relists, whatever happens
+	if o.p.Relists {
+		under = undercutChance(s, houseFront, o.p.CheckHours, fallbackUndercut)
+	}
+	rounds := o.p.rounds()
+	// A round that doesn't sell costs a relist when the listing was undercut, or ran out.
+	// A listing that outlasts the window (a check-in's 24h) never runs out before the last visit.
+	expire := math.Min(1, o.p.CheckHours/o.p.ListHours)
+	if !o.p.Relists || o.p.ListHours >= o.p.WindowHours {
+		expire = 0
+	}
+	// Stock left at the end of the window goes at what buyers lately pay (or what it cost,
+	// when that's unknown), after the undercuts it went through, and at least one market move.
+	going := upTo
+	if s.Clearing > 0 {
+		going = s.Clearing
+	}
+	going = min(going, int64(float64(sellAt)*math.Pow(undercutRatio, math.Max(1, under*float64(rounds)))))
+	leftover := int64(math.Round(float64(going) * (1 - sell.Cut) * float64(units)))
+	expected, visits, soldOut := expectedProfit(gross, cost, depositAtRisk, chance, under, expire, rounds, leftover)
+	// Camping delivered about 80% of what this model promised in the backtest (holds ~99%):
+	// hourly relists in a busy market cost more than the measured odds show. So a camp must
+	// promise 25% more than the other plays to be picked.
+	if o.play == PlayCamp {
+		expected = int64(float64(expected) * campDelivered)
+	}
+	// The deposit comes back on a sale, but profit_if_sold is quoted with one lost: the
+	// expected profit is never more than that.
+	expected = min(expected, profit)
+	return outlook{expected: expected, chance: chance, under: under, soldOut: soldOut, visits: visits, days: days}
+}
+
 // planOne decides one item on one route for one play. reason is "" (a flip), "slow", "gap",
 // "budget", "falling", "unproven" or "deposit".
 func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, houseFront *FrontStat, maxSpend int64, o playOptions) (Flip, string) {
@@ -1108,40 +1156,8 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 		skip = units
 	}
 	competing := nearSupply(s, sellAt, skip)
-	days := float64(units+competing) / math.Max(demand(sellAt), 1e-9)
-	// The fallback table is measured over 12 hours: scaled to the round, as if each hour were
-	// an equal, independent chance.
-	fallback := 1 - math.Pow(1-sellChance(sell.Faction, days), o.p.CheckHours/12)
-	chance := frontChance(s, houseFront, o.p.CheckHours, fallback)
-	under := 0.0 // a hold never relists, whatever happens
-	if o.p.Relists {
-		under = undercutChance(s, houseFront, o.p.CheckHours, fallbackUndercut)
-	}
-	rounds := o.p.rounds()
-	// A round that doesn't sell costs a relist when the listing was undercut, or ran out.
-	// A listing that outlasts the window (a check-in's 24h) never runs out before the last visit.
-	expire := math.Min(1, o.p.CheckHours/o.p.ListHours)
-	if !o.p.Relists || o.p.ListHours >= o.p.WindowHours {
-		expire = 0
-	}
-	// Stock left at the end of the window goes at what buyers lately pay (or what it cost,
-	// when that's unknown), after the undercuts it went through, and at least one market move.
-	going := upTo
-	if s.Clearing > 0 {
-		going = s.Clearing
-	}
-	going = min(going, int64(float64(sellAt)*math.Pow(undercutRatio, math.Max(1, under*float64(rounds)))))
-	leftover := int64(math.Round(float64(going) * (1 - sell.Cut) * float64(units)))
-	expected, visits, soldOut := expectedProfit(gross, cost, depositAtRisk, chance, under, expire, rounds, leftover)
-	// Camping delivered about 80% of what this model promised in the backtest (holds ~99%):
-	// hourly relists in a busy market cost more than the measured odds show. So a camp must
-	// promise 25% more than the other plays to be picked.
-	if o.play == PlayCamp {
-		expected = int64(float64(expected) * campDelivered)
-	}
-	// The deposit comes back on a sale, but profit_if_sold is quoted with one lost: the
-	// expected profit is never more than that.
-	expected = min(expected, profit)
+	ol := playOutlook(s, houseFront, sell, o, sellAt, upTo, units, competing, demand(sellAt), gross, cost, depositAtRisk, profit)
+	expected, chance, under, soldOut, visits, days := ol.expected, ol.chance, ol.under, ol.soldOut, ol.visits, ol.days
 	if expected < o.MinProfit {
 		return Flip{}, "deposit" // likely relists, undercuts and leftover stock eat it
 	}

@@ -1,6 +1,9 @@
 package report
 
-import "sort"
+import (
+	"math"
+	"sort"
+)
 
 // DealLimit is what the in-game addon judges a live listing against: buy up to MaxBuy per unit,
 // at most Cap units, and resell on SellHouse at about SellAt, netting Net per unit after the cut
@@ -12,6 +15,7 @@ type DealLimit struct {
 	BuyHouse, SellHouse int64 // house IDs
 	MaxBuy, Cap         int64 // copper per unit; units
 	SellAt, Net         int64 // resale per unit; per unit after the cut and the deposit
+	Near                int64 // units listed near SellAt an hour ago, already taken off Cap
 	Play                Play
 	Kind                string // relist, cross or alliance
 }
@@ -54,7 +58,7 @@ func PlanDeals(in *FlipInputs, o FlipOptions) []DealLimit {
 				}
 				var route *DealLimit
 				for _, pl := range o.plays {
-					d, ok := dealOne(it, s, buy, sell, kind, ally, o.forPlay(pl))
+					d, ok := dealOne(it, s, buy, sell, kind, ally, in.Front[sell.Faction], o.forPlay(pl))
 					if ok && (route == nil || d.MaxBuy > route.MaxBuy) {
 						route = &d
 					}
@@ -80,7 +84,7 @@ func PlanDeals(in *FlipInputs, o FlipOptions) []DealLimit {
 // at it within the play's window (less the competition listed near it an hour ago) and the most a
 // unit may cost. The live deal wasn't in the hourly book, so even a relist resells just under the
 // hourly floor.
-func dealOne(it FlipItem, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, o playOptions) (DealLimit, bool) {
+func dealOne(it FlipItem, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, houseFront *FrontStat, o playOptions) (DealLimit, bool) {
 	r, why := resaleTerms(it, s, buy, sell, kind, ally, o)
 	if why != "" {
 		return DealLimit{}, false
@@ -94,7 +98,8 @@ func dealOne(it FlipItem, s *FlipStat, buy, sell FlipHouse, kind string, ally *F
 	if s.Evidence {
 		limit = min(limit, int64(demandAt(s, r.rate, sellAt)*window))
 	}
-	limit -= nearSupply(s, sellAt, 0)
+	near := nearSupply(s, sellAt, 0)
+	limit -= near
 	if limit < 1 {
 		return DealLimit{}, false
 	}
@@ -111,6 +116,16 @@ func dealOne(it FlipItem, s *FlipStat, buy, sell FlipHouse, kind string, ally *F
 	if maxBuy < 1 {
 		return DealLimit{}, false
 	}
+	// The planner's last gate: a full lot at the limit must still be expected to make the minimum
+	// profit, after the play's sell odds, relists and stock left at the end of the window.
+	cost := maxBuy * limit
+	depositAtRisk := max(minDeposit, int64(math.Round(r.dep*float64(limit))))
+	gross := int64(math.Round(float64(sellAt) * (1 - sell.Cut) * float64(limit)))
+	ol := playOutlook(s, houseFront, sell, o, sellAt, maxBuy, limit, near, demandAt(s, r.rate, sellAt),
+		gross, cost, depositAtRisk, gross-cost-depositAtRisk)
+	if ol.expected < o.MinProfit {
+		return DealLimit{}, false
+	}
 	return DealLimit{Item: it.Item, Name: it.Name, BuyHouse: buy.ID, SellHouse: sell.ID, MaxBuy: maxBuy, Cap: limit,
-		SellAt: sellAt, Net: int64(net), Play: o.play, Kind: kind}, true
+		SellAt: sellAt, Net: int64(net), Near: near, Play: o.play, Kind: kind}, true
 }

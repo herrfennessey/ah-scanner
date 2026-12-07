@@ -250,6 +250,7 @@ type AddonItem struct {
 // AddonDealHouse is the deal limit for buying an item on one house (see DealLimit).
 type AddonDealHouse struct {
 	MaxBuy, Cap, SellAt, Net, SellHouse int64
+	Near                                int64 // competing units near SellAt already taken off Cap
 	Play                                string
 }
 
@@ -381,7 +382,7 @@ func (d *AddonData) Lua() []byte {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			fmt.Fprintf(&b, "[%d]={u=%d,n=%d,s=%d,h=%d,e=%d,p=%q}", h, x.MaxBuy, x.Cap, x.SellAt, x.SellHouse, x.Net, x.Play)
+			fmt.Fprintf(&b, "[%d]={u=%d,n=%d,s=%d,h=%d,e=%d,c=%d,p=%q}", h, x.MaxBuy, x.Cap, x.SellAt, x.SellHouse, x.Net, x.Near, x.Play)
 		}
 		b.WriteString("}},\n")
 	}
@@ -405,12 +406,12 @@ func BuildAddonData(ctx context.Context, st *store.Store, houses []FlipHouse, de
 	}
 	d.MinProfit = addonMinProfit
 	d.Deals = map[int64]AddonDeal{}
-	for _, l := range PlanDeals(in, FlipOptions{Style: StyleCasual}) {
+	for _, l := range PlanDeals(in, FlipOptions{Style: StyleCasual, MinProfit: addonMinProfit}) {
 		dl := d.Deals[l.Item]
 		if dl.Buy == nil {
 			dl = AddonDeal{Name: l.Name, Buy: map[int64]AddonDealHouse{}}
 		}
-		dl.Buy[l.BuyHouse] = AddonDealHouse{MaxBuy: l.MaxBuy, Cap: l.Cap, SellAt: l.SellAt, Net: l.Net, SellHouse: l.SellHouse, Play: string(l.Play)}
+		dl.Buy[l.BuyHouse] = AddonDealHouse{MaxBuy: l.MaxBuy, Cap: l.Cap, SellAt: l.SellAt, Net: l.Net, SellHouse: l.SellHouse, Near: l.Near, Play: string(l.Play)}
 		d.Deals[l.Item] = dl
 	}
 	return d, nil
