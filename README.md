@@ -347,12 +347,15 @@ Install (the client needs a full restart the first time, `/reload` after that):
 ```sh
 ln -s "$PWD/addon/AHC" "/Applications/World of Warcraft/_forever_/Interface/AddOns/AHC"
 cp addon/AHC/Data.lua.stub addon/AHC/Data.lua
-# sync every 15 minutes (set AHC_URL in the plist to your NUC first)
-cp deploy/com.ahc.addon-sync.plist ~/Library/LaunchAgents/
+# sync every 15 minutes: point the plist at this checkout and your NUC
+sed -e "s|REPO|$PWD|" -e "s|http://nuc:4653|http://<nuc>:4653|" deploy/com.ahc.addon-sync.plist \
+  > ~/Library/LaunchAgents/com.ahc.addon-sync.plist
 launchctl load ~/Library/LaunchAgents/com.ahc.addon-sync.plist
 ```
 
-New data takes effect at your next `/reload` or login. Tests: `lua addon/AHC/test/decide_test.lua`.
+New data takes effect at your next `/reload` or login; `bash deploy/addon-sync.sh` syncs by hand
+(`AHC_URL`, `AHC_ADDON_DIR`), and the job logs to `/tmp/ahc-addon-sync.log`. Tests:
+`lua addon/AHC/test/decide_test.lua`, `bash deploy/addon-sync_test.sh`.
 
 ## Connect Claude (MCP)
 

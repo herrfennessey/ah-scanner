@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Syncs the AHC addon's Data.lua from the NUC every 15 minutes. Edit REPO and AHC_URL, then:
+     cp deploy/com.ahc.addon-sync.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/com.ahc.addon-sync.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.ahc.addon-sync</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>REPO/deploy/addon-sync.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>AHC_URL</key><string>http://nuc:4653</string>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartInterval</key><integer>900</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/tmp/ahc-addon-sync.log</string>
+  <key>StandardErrorPath</key><string>/tmp/ahc-addon-sync.log</string>
+</dict>
+</plist>
