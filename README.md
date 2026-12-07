@@ -327,6 +327,33 @@ success, the last new data, and consecutive failures. `ahc health` and the optio
 - a feed whose polls succeed but bring no new data for `stale_after` (3 h). A 304 is normal,
   but an endpoint that answers 304 forever has frozen.
 
+## In-game addon (`addon/AHC`)
+
+Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
+`AHC: Hold until 15:00`, with `on Blackwater` when that house nets more after its cut and deposit.
+
+- **Where the advice comes from.** After each publish the collector works out, for every item with
+  10+ sales in 14 days on Horde or Blackwater, which hours of the next 48 are good to post in
+  (the usual lowest price in that Berlin 3-hour block is within 3% of the item's best block; the
+  current hour holds when a supply surge has pushed the price 20% under usual), the latest floor,
+  a 24 h deposit and a hold window (12 h + twice the median time a listing took to sell, up to 7
+  days). It's served as Lua at `/api/addon/data.lua`.
+- **Flips.** The addon reads your last purchase of the item from Journalator. Past the window it says
+  `Sell`. Otherwise it holds while the floor, after the cut and deposit, is under what you paid.
+- **Stale data shows nothing**: no line when the file is more than 6 hours old.
+
+Install (the client needs a full restart the first time, `/reload` after that):
+
+```sh
+ln -s "$PWD/addon/AHC" "/Applications/World of Warcraft/_forever_/Interface/AddOns/AHC"
+cp addon/AHC/Data.lua.stub addon/AHC/Data.lua
+# sync every 15 minutes (set AHC_URL in the plist to your NUC first)
+cp deploy/com.ahc.addon-sync.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.ahc.addon-sync.plist
+```
+
+New data takes effect at your next `/reload` or login. Tests: `lua addon/AHC/test/decide_test.lua`.
+
 ## Connect Claude (MCP)
 
 The container serves MCP over streamable HTTP at `http://<nuc>:4653/mcp` on your local

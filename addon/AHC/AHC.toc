@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: AHC
+## Notes: Sell or hold, from your ah-scanner NUC, on item tooltips
+## Author: ah-scanner
+## Version: 1
+## OptionalDeps: Auctionator, Journalator, Journalator_Statistics
+
+Data.lua
+Decide.lua
+AHC.lua

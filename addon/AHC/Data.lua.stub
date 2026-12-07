@@ -1,0 +1,2 @@
+-- Replaced by deploy/addon-sync.sh with the NUC's file. Until then the addon shows nothing.
+AHC_DATA = nil
