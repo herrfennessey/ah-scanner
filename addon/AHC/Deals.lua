@@ -80,6 +80,36 @@ function AHC.FindDeals(data, house, listings, now)
   return rows
 end
 
+-- AHC.Judge judges what one auction house visit has shown: visit.exact = {[itemID] = listings} from
+-- item searches (every listing), visit.browse = {[itemID] = {min = cheapest, qty = total units}} from
+-- browsing (Auctionator's full scan). Exact listings win; a browse-only item under its limit is a
+-- lead (lead = true), its profit an upper bound: as if every unit up to the cap were the cheapest.
+function AHC.Judge(data, house, visit, now)
+  local exact = visit and visit.exact or {}
+  local rows = AHC.FindDeals(data, house, exact, now)
+  if #rows == 0 and (type(data) ~= "table" or type(data.deals) ~= "table" or not house or not data.generated
+    or now - data.generated > STALE) then
+    return rows
+  end
+  local floor = data.minprofit or 0
+  for id, b in pairs(visit and visit.browse or {}) do
+    local d = data.deals[id]
+    local lim = d and d.b and d.b[house]
+    if lim and exact[id] == nil and b.min and b.min > 0 and b.min <= lim.u and (b.qty or 0) > 0 then
+      local profit = math.min(lim.n, b.qty) * (lim.e - b.min)
+      if profit >= floor then
+        rows[#rows + 1] = {id = id, name = d.nm, lead = true, price = b.min, limit = lim.u, sell = lim.s,
+          sellHouse = lim.h, play = lim.p, profit = profit}
+      end
+    end
+  end
+  table.sort(rows, function(a, b)
+    if a.profit ~= b.profit then return a.profit > b.profit end
+    return a.id < b.id
+  end)
+  return rows
+end
+
 -- AHC.Money: 12050 -> "1g20s", 10000 -> "1g", 4550 -> "45s50c", 12 -> "12c".
 function AHC.Money(c)
   c = math.floor(c + 0.5)
@@ -92,9 +122,15 @@ function AHC.Money(c)
   return ("%dc"):format(cc)
 end
 
--- AHC.DealLine: "Thunderwood ×40 at 1g20s (limit 1g45s), resell ~1g80s on Horde, hold  +38g".
+-- AHC.DealLine: "Thunderwood ×40 at 1g20s (limit 1g45s), resell ~1g80s on Horde, hold  +38g", or for a
+-- lead "Thunderwood from 1g20s (limit 1g45s), resell ~1g80s on Horde, hold  up to +38g".
 function AHC.DealLine(r)
   local play = (r.play or ""):gsub("_", " ")
+  if r.lead then
+    return ("%s from %s (limit %s), resell ~%s on %s, %s  up to +%s"):format(r.name or ("item " .. tostring(r.id)),
+      AHC.Money(r.price), AHC.Money(r.limit), AHC.Money(r.sell), HOUSES[r.sellHouse] or tostring(r.sellHouse), play,
+      AHC.Money(r.profit))
+  end
   return ("%s ×%d at %s (limit %s), resell ~%s on %s, %s  +%s"):format(r.name or ("item " .. tostring(r.id)), r.units,
     AHC.Money(r.price), AHC.Money(r.limit), AHC.Money(r.sell), HOUSES[r.sellHouse] or tostring(r.sellHouse), play,
     AHC.Money(r.profit))

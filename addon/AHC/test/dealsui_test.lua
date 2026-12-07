@@ -45,8 +45,10 @@ local subzone = "Booty Bay"
 GetSubZoneText = function() return subzone end
 time = os.time
 local queried
-QueryAuctionItems = function(...) queried = {...} end
-CanSendAuctionQuery = function() return true end
+C_AuctionHouse = {
+  MakeItemKey = function(id) return {itemID = id} end,
+  SendSearchQuery = function(key, sorts, split) queried = {key, sorts, split} end,
+}
 
 local now = os.time()
 AHC_DATA = {v = 2, generated = now - 35 * 60, start = now, cut = {}, items = {}, minprofit = 10000,
@@ -86,12 +88,10 @@ eq("horde header", F.title:GetText(), "AHC deals - Horde, data 35 min old")
 AHC.ShowDeals({})
 eq("no deals hides", F:IsShown(), false)
 
--- Clicking a row searches the item: the default AH search without Auctionator, exact.
+-- Clicking a row searches the item: without Auctionator, the AH's own item search (every listing).
 AHC.ShowDeals({rows[1]})
 F.rows[1].scripts.OnClick(F.rows[1])
-eq("searched name", queried and queried[1], "Item 1")
-eq("page 0", queried and queried[4], 0)
-eq("exact match", queried and queried[8], true)
+eq("searched item", queried and queried[1] and queried[1].itemID, 1)
 
 -- Closing the AH hides the window.
 fire("AUCTION_HOUSE_CLOSED")
@@ -110,7 +110,7 @@ Auctionator = {API = {v1 = {
   ConvertToSearchString = function(_, term) return term.searchString .. (term.isExact and "!" or "") end,
   CreateShoppingList = function(caller, name, strs) made = {caller, name, table.concat(strs, ",")} end,
 }}}
-AHC.SearchItem("Thunderwood")
+AHC.SearchItem("Thunderwood", 2)
 eq("Auctionator search caller", searched and searched[1], "AHC")
 eq("Auctionator search term", searched and searched[2], "Thunderwood")
 fire("PLAYER_LOGIN")

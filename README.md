@@ -349,24 +349,31 @@ Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
 
 ### Live deals at the auction house
 
-Scan at the auction house (an Auctionator full scan, a shopping list or a plain search) and a
-small window lists what's worth flipping right now, most profit first:
-`Thunderwood ×40 at 1g20s (limit 1g45s), resell ~1g80s on Horde, hold  +38g`. Click a row to
-search that item and buy it yourself; nothing is bought for you.
+At the auction house a small window lists what's worth flipping right now, most profit first.
+Forever has the modern auction house without a full listing scan, so it comes in two steps:
+
+- **Browse** (Auctionator's full scan, a shopping list, any search) shows each item's cheapest
+  price and total units. Items whose cheapest is under their limit are leads, with an upper bound
+  on the profit: `Thunderwood from 1g20s (limit 1g45s), resell ~1g80s on Horde, hold  up to +38g`.
+- **Open the item** (or click the row) and every listing is read: the row becomes exact, filled
+  cheapest first up to the cap, `Thunderwood ×40 at 1g20s (limit 1g45s), ... +38g`, or goes away.
+
+Nothing is bought for you.
 
 - **Where the limits come from.** After each publish the collector runs the flip planner's resale
   rules (casual style, budget ignored) for every item with 5+ certain sales, whatever is listed
   now: the resale price on the best house, the units its buyers take within the play's window
-  (less what's already listed near that price), and the most a unit may cost. The addon only
-  compares live prices with these, fills cheapest first up to the cap, and shows deals making at
-  least 1g (`minprofit` in the data, so it changes without an addon update).
+  (less what's already listed near that price), the most a unit may cost, and the planner's
+  expected-profit check. The addon only compares live prices with these and shows deals making
+  at least 1g (`minprofit` in the data, so it changes without an addon update). On a relist, live
+  listings near the resale that the NUC didn't count shrink the cap, and a cheaper one lowers the
+  resale.
 - **Which house.** A Horde auctioneer means Horde; a factionless one in Booty Bay means Blackwater.
   Anywhere else the window says the house is unknown: `/ahc house horde|blackwater` sets it until
   you close the auction house.
-- **Between full scans** (the game allows one every 15 minutes), search the **AHC Watch**
-  Auctionator shopping list, rebuilt at login from the items with limits.
-- Results pile up over a visit (search pages add up, a repeated search replaces the item) and
-  reset when the auction house closes. No window when the file is more than 6 hours old.
+- The **AHC Watch** Auctionator shopping list, rebuilt at login, holds the items with limits.
+- Results pile up over a visit and reset when the auction house closes. No window when the file
+  is more than 6 hours old.
 
 Install (the client needs a full restart the first time and whenever `AHC.toc` changes, `/reload`
 after that):

@@ -72,6 +72,25 @@ eq("allowed-for competition doesn't shrink it", #AHC.FindDeals(rl, 113, {[3] = {
 rl.deals[3].b[113].c = 400
 eq("competition the NUC allowed for", #AHC.FindDeals(rl, 113, {[3] = {{unit = 800, count = 20}, {unit = 1600, count = 300}}}, now), 1)
 
+-- Modern AH: a browse (Auctionator's full scan) gives each item's cheapest price and total units
+-- only. An item whose cheapest is under its limit is a lead; its profit is an upper bound (as if
+-- every unit, up to the cap, were that cheap). Exact listings, once searched, win over the browse.
+local ld = data()
+local leads = AHC.Judge(ld, 113, {browse = {[1] = {min = 800, qty = 500}, [2] = {min = 6000, qty = 3}}, exact = {}}, now)
+eq("lead found", #leads, 1)
+eq("lead flagged", leads[1] and leads[1].lead, true)
+eq("lead price", leads[1] and leads[1].price, 800)
+eq("lead upper bound", leads[1] and leads[1].profit, 30 * (1400 - 800))
+eq("lead under 1g dropped", #AHC.Judge(ld, 113, {browse = {[1] = {min = 1000, qty = 20}}, exact = {}}, now), 0)
+eq("lead with few units", AHC.Judge(ld, 113, {browse = {[1] = {min = 500, qty = 20}}, exact = {}}, now)[1].profit, 20 * 900)
+local mixed = AHC.Judge(ld, 113, {browse = {[1] = {min = 800, qty = 500}}, exact = {[1] = {{unit = 900, count = 20}}}}, now)
+eq("exact wins", mixed[1] and mixed[1].lead, nil)
+eq("exact units", mixed[1] and mixed[1].units, 20)
+eq("exact gone wins", #AHC.Judge(ld, 113, {browse = {[1] = {min = 800, qty = 500}}, exact = {[1] = {}}}, now), 0)
+eq("stale judge", #AHC.Judge(ld, 113, {browse = {[1] = {min = 800, qty = 500}}, exact = {}}, now + 7 * 3600), 0)
+eq("lead line", AHC.DealLine({name = "Thunderwood", lead = true, price = 12000, limit = 14500, sell = 18000, sellHouse = 113,
+  play = "hold", profit = 380000}), "Thunderwood from 1g20s (limit 1g45s), resell ~1g80s on Horde, hold  up to +38g")
+
 -- Money and the line.
 eq("money 1g20s", AHC.Money(12050), "1g20s")
 eq("money 1g05s", AHC.Money(10500), "1g05s")

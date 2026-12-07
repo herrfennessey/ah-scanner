@@ -1,17 +1,14 @@
--- AHC scan: reads what the auction house shows (an Auctionator full scan, a shopping list, a plain
--- search) and hands the deals in it to AHC.OnDeals. Classic AH API: GetAuctionItemInfo("list", i).
+-- AHC scan: reads what the auction house shows and hands the deals in it to AHC.OnDeals. WoW Forever
+-- has the modern auction house (C_AuctionHouse) without ReplicateItems: Auctionator's full scan is
+-- a browse, which gives each item's cheapest price and total units only (leads); opening an item
+-- (a commodity or item search) gives every listing (exact deals).
 AHC = AHC or {}
 AHC.OnDeals = AHC.OnDeals or function() end
 
-local BATCH = 500 -- rows read per frame: a full scan has tens of thousands
-local COUNT, BUYOUT, ITEMID = 3, 10, 17
-
 local override -- "horde" | "blackwater" from /ahc house, until the AH closes
-local query, page, qname = 0, 0, "" -- the last QueryAuctionItems: page 0 starts a new query
 
 local function newVisit(house)
-  -- items[id] = {query = n, pages = {[page] = listings}}; listings = flattened for FindDeals.
-  AHC.Visit = {house = house, items = {}, listings = {}}
+  AHC.Visit = {house = house, exact = {}, browse = {}}
 end
 newVisit(nil)
 
@@ -23,83 +20,52 @@ function AHC.DetectHouse(faction, subzone, ov)
   return nil
 end
 
-local function flatten(it)
-  local out = {}
-  for _, ls in pairs(it.pages) do
-    for _, l in ipairs(ls) do out[#out + 1] = l end
-  end
-  return out
-end
-
-local reading, again = false, false
-
--- AHC.ReadList reads the shown results over several frames, then calls onDone (AHC.OnDeals by
--- default) with the deals among everything seen on this visit.
-function AHC.ReadList(onDone)
-  if reading then again = true; return end
-  reading = true
-  local n = GetNumAuctionItems("list") or 0
-  local q, p, name = query, page, qname
-  local seen = {}
-  local i = 1
-  local function step()
-    local last = math.min(i + BATCH - 1, n)
-    for k = i, last do
-      local info = {GetAuctionItemInfo("list", k)}
-      local id, count, buyout = info[ITEMID], info[COUNT] or 0, info[BUYOUT] or 0
-      if id then
-        local t = seen[id]
-        if not t then t = {}; seen[id] = t end
-        t[#t + 1] = {unit = (count > 0 and buyout > 0) and buyout / count or 0, count = count}
-      end
-    end
-    i = last + 1
-    if i <= n then
-      C_Timer.After(0, step)
-      return
-    end
-    local v = AHC.Visit
-    for id, t in pairs(seen) do
-      local it = v.items[id]
-      if not it or it.query ~= q then
-        it = {query = q, pages = {}}
-        v.items[id] = it
-      end
-      it.pages[p] = t
-      v.listings[id] = flatten(it)
-    end
-    -- Gone: an item this page held before but not now, and an item searched by name and not found.
-    for id, it in pairs(v.items) do
-      if not seen[id] and it.query == q and it.pages[p] then
-        it.pages[p] = nil
-        v.listings[id] = flatten(it)
-      end
-    end
-    if p == 0 and name ~= "" and AHC_DATA and type(AHC_DATA.deals) == "table" then
-      for id, d in pairs(AHC_DATA.deals) do
-        if not seen[id] and d.nm and d.nm:lower() == name then
-          v.items[id] = {query = q, pages = {}}
-          v.listings[id] = nil
-        end
-      end
-    end
-    reading = false
-    local ok, err = pcall(onDone or AHC.OnDeals, AHC.FindDeals(AHC_DATA, v.house, v.listings, time()))
+-- Judge once after a burst of events (a browse arrives in many batches).
+local pending = false
+local function judgeSoon()
+  if pending then return end
+  pending = true
+  C_Timer.After(0.2, function()
+    pending = false
+    local ok, err = pcall(AHC.OnDeals, AHC.Judge(AHC_DATA, AHC.Visit.house, AHC.Visit, time()))
     if not ok and print then print("AHC: " .. tostring(err)) end
-    if again then
-      again = false
-      AHC.ReadList(onDone)
-    end
-  end
-  step()
+  end)
 end
 
-if QueryAuctionItems and hooksecurefunc then
-  hooksecurefunc("QueryAuctionItems", function(text, _, _, pg)
-    page = pg or 0
-    if page == 0 then query = query + 1 end
-    qname = type(text) == "string" and text:gsub('"', ""):lower() or ""
-  end)
+local function addBrowse(results)
+  for _, r in ipairs(results or {}) do
+    local id = r.itemKey and r.itemKey.itemID
+    if id then
+      -- Newer news about the item than an earlier search: the browse stands until it's searched again.
+      AHC.Visit.exact[id] = nil
+      if (r.totalQuantity or 0) > 0 and (r.minPrice or 0) > 0 then
+        AHC.Visit.browse[id] = {min = r.minPrice, qty = r.totalQuantity}
+      else
+        AHC.Visit.browse[id] = nil
+      end
+    end
+  end
+end
+
+local function readCommodity(id)
+  local ls = {}
+  for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) or 0 do
+    local r = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
+    if r then ls[#ls + 1] = {unit = r.unitPrice or 0, count = r.quantity or 0} end
+  end
+  AHC.Visit.exact[id] = ls
+end
+
+local function readItem(key)
+  local id = key and key.itemID
+  if not id then return end
+  local ls = {}
+  for i = 1, C_AuctionHouse.GetNumItemSearchResults(key) or 0 do
+    local r = C_AuctionHouse.GetItemSearchResultInfo(key, i)
+    local q, buyout = r and r.quantity or 0, r and r.buyoutAmount or 0
+    if q > 0 then ls[#ls + 1] = {unit = buyout > 0 and buyout / q or 0, count = q} end
+  end
+  AHC.Visit.exact[id] = ls
 end
 
 local function detect()
@@ -107,24 +73,34 @@ local function detect()
 end
 
 local frame = CreateFrame("Frame")
-frame:RegisterEvent("AUCTION_HOUSE_SHOW")
-frame:RegisterEvent("AUCTION_HOUSE_CLOSED")
-frame:RegisterEvent("AUCTION_ITEM_LIST_UPDATE")
-frame:SetScript("OnEvent", function(_, event)
+-- An event this client doesn't know throws; skip it rather than lose the whole file.
+for _, e in ipairs({"AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
+  "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED",
+  "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED"}) do
+  pcall(frame.RegisterEvent, frame, e)
+end
+frame:SetScript("OnEvent", function(_, event, arg)
   if event == "AUCTION_HOUSE_SHOW" then
     newVisit(detect())
   elseif event == "AUCTION_HOUSE_CLOSED" then
     override = nil
     newVisit(nil)
-  elseif event == "AUCTION_ITEM_LIST_UPDATE" then
-    AHC.ReadList()
+  elseif not C_AuctionHouse then
+    return
+  elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+    addBrowse(C_AuctionHouse.GetBrowseResults())
+    judgeSoon()
+  elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+    addBrowse(arg)
+    judgeSoon()
+  elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "COMMODITY_SEARCH_RESULTS_ADDED" then
+    readCommodity(arg)
+    judgeSoon()
+  elseif event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
+    readItem(arg)
+    judgeSoon()
   end
 end)
-
--- After an Auctionator full scan or search, read again (the event may have come before it finished).
-if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.RegisterForDBUpdate then
-  pcall(Auctionator.API.v1.RegisterForDBUpdate, "AHC", function() AHC.ReadList() end)
-end
 
 SLASH_AHC1 = "/ahc"
 SlashCmdList.AHC = function(msg)
@@ -133,6 +109,7 @@ SlashCmdList.AHC = function(msg)
     override = h
     AHC.Visit.house = AHC.DetectHouse(nil, nil, override)
     if print then print("AHC: deals judged for " .. h .. " until you close the auction house") end
+    judgeSoon()
   elseif print then
     print("AHC: /ahc house horde|blackwater")
   end

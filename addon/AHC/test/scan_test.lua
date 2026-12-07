@@ -1,4 +1,5 @@
--- Scan.lua against stubbed WoW globals: lua addon/AHC/test/scan_test.lua (from the repo root).
+-- Scan.lua against a stubbed modern auction house (C_AuctionHouse, as on WoW Forever):
+-- lua addon/AHC/test/scan_test.lua (from the repo root).
 local dir = arg[0]:match("^(.*)/test/[^/]+$") or "addon/AHC"
 local failures = 0
 local function eq(name, got, want)
@@ -8,11 +9,20 @@ local function eq(name, got, want)
   end
 end
 
--- WoW stubs.
+-- The client throws on events it doesn't know, like the real one ("Attempt to register unknown event").
+local known = {}
+for _, e in ipairs({"AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
+  "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED",
+  "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED", "PLAYER_LOGIN"}) do
+  known[e] = true
+end
 local frames = {}
 CreateFrame = function()
   local f = {events = {}}
-  function f:RegisterEvent(e) self.events[e] = true end
+  function f:RegisterEvent(e)
+    if not known[e] then error("Attempt to register unknown event \"" .. e .. "\"") end
+    self.events[e] = true
+  end
   function f:SetScript(_, fn) self.onEvent = fn end
   frames[#frames + 1] = f
   return f
@@ -24,129 +34,104 @@ local function fire(event, ...)
 end
 local queue = {}
 C_Timer = {After = function(_, fn) queue[#queue + 1] = fn end}
-local function runOne()
-  local fn = table.remove(queue, 1)
-  if fn then fn() end
-  return fn ~= nil
+local function runAll()
+  while #queue > 0 do table.remove(queue, 1)() end
 end
-local function runAll() while runOne() do end end
-hooksecurefunc = function(a, b, c)
-  if type(a) == "string" then
-    local orig = _G[a]
-    _G[a] = function(...) orig(...); b(...) end
-  else
-    local orig = a[b]
-    a[b] = function(...) orig(...); c(...) end
-  end
-end
-QueryAuctionItems = function() end
-local rows, reads = {}, 0
-GetNumAuctionItems = function() return #rows, #rows end
--- name, texture, count, quality, canUse, level, levelColHeader, minBid, minIncrement, buyout,
--- bidAmount, highBidder, bidderFullName, owner, ownerFullName, saleStatus, itemId, hasAllInfo
-GetAuctionItemInfo = function(_, i)
-  reads = reads + 1
-  local r = rows[i]
-  return "x", 0, r.count, 1, true, 1, "", 0, 0, r.buyout, 0, nil, nil, "Seller", nil, 0, r.id, true
-end
-local faction, subzone = nil, "Booty Bay"
+
+local browse, commodity, items = {}, {}, {}
+C_AuctionHouse = {
+  GetBrowseResults = function() return browse end,
+  GetNumCommoditySearchResults = function(id) return #(commodity[id] or {}) end,
+  GetCommoditySearchResultInfo = function(id, i) return commodity[id][i] end,
+  GetNumItemSearchResults = function(key) return #(items[key.itemID] or {}) end,
+  GetItemSearchResultInfo = function(key, i) return items[key.itemID][i] end,
+}
+local faction, subzone = "Horde", "Undercity"
 UnitFactionGroup = function() return faction end
 GetSubZoneText = function() return subzone end
 SlashCmdList = {}
 time = os.time
-print = print
 
 local now = os.time()
-AHC_DATA = {v = 2, generated = now, start = now, cut = {}, items = {}, minprofit = 0,
-  deals = {[7] = {nm = "Widget", b = {[113] = {u = 1000, n = 1000, s = 1500, h = 113, e = 1400, p = "hold"},
-    [116] = {u = 1000, n = 1000, s = 1500, h = 113, e = 1400, p = "hold"}}}}}
+AHC_DATA = {v = 2, generated = now, start = now, cut = {[113] = 0.05}, items = {}, minprofit = 0,
+  deals = {
+    [7] = {nm = "Widget", b = {[113] = {u = 1000, n = 1000, s = 1500, h = 116, e = 1400, c = 0, p = "hold"}}},
+    [9] = {nm = "Sword", b = {[113] = {u = 50000, n = 2, s = 90000, h = 116, e = 70000, c = 0, p = "hold"}}},
+  }}
 
 dofile(dir .. "/Deals.lua")
-dofile(dir .. "/Scan.lua")
+local ok, err = pcall(dofile, dir .. "/Scan.lua")
+eq("loads on the modern client", ok, true)
+if not ok then print(err) end
+
+local got, calls = nil, 0
+AHC.OnDeals = function(r) got, calls = r, calls + 1 end
 
 -- House detection.
 eq("Horde auctioneer", AHC.DetectHouse("Horde", "Orgrimmar"), 113)
 eq("Booty Bay", AHC.DetectHouse(nil, "Booty Bay"), 116)
 eq("unknown neutral", AHC.DetectHouse(nil, "Gadgetzan"), nil)
 eq("override", AHC.DetectHouse(nil, "Gadgetzan", "blackwater"), 116)
-eq("override horde", AHC.DetectHouse(nil, "Booty Bay", "horde"), 113)
 
 fire("AUCTION_HOUSE_SHOW")
-eq("visit house", AHC.Visit.house, 116)
+eq("Undercity is Horde", AHC.Visit.house, 113)
 
--- A getAll of 1200 rows is read 500 a frame.
-for i = 1, 1200 do rows[i] = {id = 7, count = 1, buyout = 500} end
-local got, calls = nil, 0
-local function done(r) got, calls = r, calls + 1 end
-QueryAuctionItems("", nil, nil, 0, nil, nil, true)
-AHC.ReadList(done)
-eq("first frame reads 500", reads, 500)
-eq("not done after one frame", calls, 0)
+-- A browse (Auctionator's full scan): cheapest price and total per item, a lead. Several events
+-- in a row are judged once.
+browse = {{itemKey = {itemID = 7}, minPrice = 500, totalQuantity = 100}}
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {{itemKey = {itemID = 8}, minPrice = 1, totalQuantity = 1}})
+eq("judged later", calls, 0)
 runAll()
-eq("all rows read", reads, 1200)
-eq("done once", calls, 1)
-eq("one deal", got and #got, 1)
-eq("all units", got and got[1] and got[1].units, 1000) -- capped at n
+eq("judged once", calls, 1)
+eq("one lead", got and #got, 1)
+eq("lead", got and got[1] and got[1].lead, true)
+eq("browse added kept", AHC.Visit.browse[8] and AHC.Visit.browse[8].min, 1)
 
-local function units(id)
-  local n = 0
-  for _, l in ipairs(AHC.Visit.listings[id] or {}) do n = n + l.count end
-  return n
-end
+-- Opening the item: every listing, an exact deal.
+commodity[7] = {{unitPrice = 500, quantity = 30}, {unitPrice = 900, quantity = 10}, {unitPrice = 1200, quantity = 99}}
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 7)
+runAll()
+eq("exact", got and got[1] and got[1].lead, nil)
+eq("exact units", got and got[1] and got[1].units, 40)
 
--- The same item searched twice: the second search replaces the first.
-rows = {{id = 7, count = 20, buyout = 20 * 500}}
-QueryAuctionItems("Widget", nil, nil, 0)
-AHC.ReadList(done); runAll()
-eq("first search", units(7), 20)
-rows = {{id = 7, count = 5, buyout = 5 * 500}}
-QueryAuctionItems("Widget", nil, nil, 0)
-AHC.ReadList(done); runAll()
-eq("second search replaces", units(7), 5)
+-- More results of the same search add up; a fresh search replaces.
+commodity[7] = {{unitPrice = 500, quantity = 30}, {unitPrice = 900, quantity = 10}, {unitPrice = 950, quantity = 5}}
+fire("COMMODITY_SEARCH_RESULTS_ADDED", 7)
+runAll()
+eq("added results", got and got[1] and got[1].units, 45)
 
--- The same page read again (the event fires more than once) doesn't double; a next page adds.
-AHC.ReadList(done); runAll()
-eq("same page again", units(7), 5)
-rows = {{id = 7, count = 3, buyout = 3 * 500}}
-QueryAuctionItems("Widget", nil, nil, 1)
-AHC.ReadList(done); runAll()
-eq("next page adds", units(7), 8)
-eq("per-unit price", AHC.Visit.listings[7][1].unit, 500)
+-- Bought out: the search comes back empty and the deal goes.
+commodity[7] = {}
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 7)
+runAll()
+eq("gone", got and #got, 0)
 
--- Final review: listings bought or gone drop out. The same page read again without the item
--- empties it; a new exact search by its name that finds nothing empties it too.
-rows = {{id = 7, count = 6, buyout = 6 * 500}, {id = 8, count = 1, buyout = 100}}
-QueryAuctionItems("", nil, nil, 0)
-AHC.ReadList(done); runAll()
-eq("before buying", units(7), 6)
-rows = {{id = 8, count = 1, buyout = 100}}
-AHC.ReadList(done); runAll()
-eq("bought out: gone from the same page", units(7), 0)
-rows = {{id = 7, count = 6, buyout = 6 * 500}}
-QueryAuctionItems("", nil, nil, 0)
-AHC.ReadList(done); runAll()
-rows = {}
-QueryAuctionItems("widget", nil, nil, 0, nil, nil, false, true)
-AHC.ReadList(done); runAll()
-eq("searched by name, none left", units(7), 0)
+-- A browse after that is newer news about the item: a lead again.
+browse = {{itemKey = {itemID = 7}, minPrice = 600, totalQuantity = 10}}
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+runAll()
+eq("newer browse", got and got[1] and got[1].lead, true)
+browse = {{itemKey = {itemID = 7}, minPrice = 0, totalQuantity = 0}}
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+runAll()
+eq("browse none left", got and #got, 0)
 
--- Bid-only listings are kept with unit 0 (FindDeals skips them); the event reads the list.
-rows = {{id = 7, count = 4, buyout = 0}}
-QueryAuctionItems("Widget", nil, nil, 0)
-local before = calls
-AHC.OnDeals = done
-fire("AUCTION_ITEM_LIST_UPDATE"); runAll()
-eq("event reads the list", calls, before + 1)
-eq("bid only unit 0", AHC.Visit.listings[7][1].unit, 0)
+-- Gear: item search results carry the buyout for the auction.
+items[9] = {{buyoutAmount = 40000, quantity = 1}, {buyoutAmount = 0, quantity = 1}}
+fire("ITEM_SEARCH_RESULTS_UPDATED", {itemID = 9})
+runAll()
+eq("gear deal", got and got[1] and got[1].id, 9)
+eq("gear units, bid-only skipped", got and got[1] and got[1].units, 1)
 
--- /ahc house overrides; closing the AH clears the visit and the override.
+-- /ahc house overrides; closing clears the visit and the override.
 faction, subzone = nil, "Gadgetzan"
 fire("AUCTION_HOUSE_SHOW")
 eq("Gadgetzan unknown", AHC.Visit.house, nil)
 SlashCmdList.AHC("house blackwater")
 eq("override sets the house", AHC.Visit.house, 116)
 fire("AUCTION_HOUSE_CLOSED")
-eq("closed clears listings", next(AHC.Visit.listings), nil)
+eq("closed clears", next(AHC.Visit.exact), nil)
 fire("AUCTION_HOUSE_SHOW")
 eq("override cleared on close", AHC.Visit.house, nil)
 

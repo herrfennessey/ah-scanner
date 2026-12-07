@@ -28,14 +28,15 @@ F.title = F:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 F.title:SetPoint("TOPLEFT", F, "TOPLEFT", 12, -10)
 F.rows = {}
 
--- AHC.SearchItem searches one item by name: through Auctionator when it's there, else the default
--- auction house search (exact match).
-function AHC.SearchItem(name)
+-- AHC.SearchItem searches one item: through Auctionator when it's there (by exact name, to buy from
+-- its list), else the auction house's own item search, which also brings every listing for an
+-- exact deal.
+function AHC.SearchItem(name, id)
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
-  if api and api.MultiSearchExact then
+  if api and api.MultiSearchExact and name then
     pcall(api.MultiSearchExact, CALLER, {name})
-  elseif QueryAuctionItems and (not CanSendAuctionQuery or CanSendAuctionQuery()) then
-    QueryAuctionItems(name, nil, nil, 0, nil, nil, false, true, nil)
+  elseif id and C_AuctionHouse and C_AuctionHouse.SendSearchQuery and C_AuctionHouse.MakeItemKey then
+    pcall(C_AuctionHouse.SendSearchQuery, C_AuctionHouse.MakeItemKey(id), {}, true)
   end
 end
 
@@ -47,7 +48,7 @@ for i = 1, ROWS do
   b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   b.text:SetPoint("LEFT", b, "LEFT", 0, 0)
   b.text:SetJustifyH("LEFT")
-  b:SetScript("OnClick", function(self) if self.name then AHC.SearchItem(self.name) end end)
+  b:SetScript("OnClick", function(self) if self.id then AHC.SearchItem(self.name, self.id) end end)
   b:Hide()
   F.rows[i] = b
 end
@@ -73,11 +74,11 @@ function AHC.ShowDeals(rows)
   for i, b in ipairs(F.rows) do
     local r = rows[i]
     if r then
-      b.name = r.name
+      b.name, b.id = r.name, r.id
       b.text:SetText(AHC.DealLine(r))
       b:Show()
     else
-      b.name = nil
+      b.name, b.id = nil, nil
       b:Hide()
     end
   end
