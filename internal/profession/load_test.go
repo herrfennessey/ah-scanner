@@ -44,6 +44,11 @@ func loadFixture(t *testing.T) (*store.Store, time.Time) {
 		(113,'gear',13,8191,'x',30000,1,0,0,?,'sold')`, at.Unix()-3600, at.Unix()-7200, at.Unix()-3600)
 	exec(`INSERT INTO item_daily (house_id, item_id, variant, day, sold_est, sold_lo, sold_hi, ended, avg_listed) VALUES
 		(113,8191,'',?,3,1,5,5,1), (113,8191,'x',?,1,1,1,1,0)`, today, today)
+	// Hide Armor: traded on Horde a month ago, nothing since. Ranger Cloak: only a suffixed listing.
+	exec(`INSERT INTO item_daily (house_id, item_id, variant, day, sold_est, sold_lo, sold_hi, ended, avg_listed) VALUES
+		(113,901,'',?,1,1,1,1,1)`, rollup.DayString(at.AddDate(0, -1, 0), rollup.Berlin))
+	exec(`INSERT INTO auction (house_id, kind, auction_id, item_id, variant, unit_price, qty_last, first_seen, last_seen)
+		VALUES (113,'gear',20,902,'of the Owl',5000,1,0,0)`)
 	return st, at
 }
 
@@ -52,6 +57,8 @@ func TestLoad(t *testing.T) {
 	p := Profession{Key: "t", Recipes: []Recipe{
 		{Name: "Turtle Scale Helm", Item: 8191, Per: 1, Reagents: []Reagent{{4304, 14}}},
 		{Name: "Bound Thing", Item: 900, Per: 1, Reagents: []Reagent{{4304, 1}}},
+		{Name: "Hide Armor", Item: 901, Per: 1, Reagents: []Reagent{{4304, 1}}},
+		{Name: "Ranger Cloak", Item: 902, Per: 1, Reagents: []Reagent{{4304, 1}}},
 	}}
 	houses := []HouseInfo{{ID: 113, Cut: 0.05, DepositMult: 1}, {ID: 116, Cut: 0.15, DepositMult: 5}}
 	m, hs, err := Load(context.Background(), st.DB, p, 113, houses, at)
@@ -70,6 +77,16 @@ func TestLoad(t *testing.T) {
 	}
 	if len(h.Listed) != 1 || h.Listed[0].P != 25000 || h.BlankLo != 1 || h.SoldLo != 2 || h.Variants["x"] != 1 {
 		t.Errorf("helm market %+v", h)
+	}
+	// Suffixes make an item variable whatever this week's volume; old trades still count as seen.
+	if !m.Variable[8191] || m.Variable[901] || !m.Variable[902] {
+		t.Errorf("variable %+v", m.Variable)
+	}
+	if a := m.Products[901][113]; a == nil || !a.Seen || len(a.Sales) != 0 {
+		t.Errorf("month-old trade not seen: %+v", a)
+	}
+	if c := m.Products[902][113]; c == nil || !c.Seen {
+		t.Errorf("suffixed-only listing not seen: %+v", c)
 	}
 	if m.Products[8191][116] != nil {
 		t.Errorf("no Blackwater data, got %+v", m.Products[8191][116])

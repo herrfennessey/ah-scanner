@@ -25,7 +25,7 @@ type ProductHouse struct {
 	SoldLo, SoldEst, SoldHi float64            // sold per day, all variants
 	Variants                map[string]float64 // suffixed variant → sold per day (lower bound)
 	Closures                int64              // units that ended in the window, plain variant (sold or not)
-	Seen                    bool               // ever rolled up on this house
+	Seen                    bool               // ever traded on this house (all-time rollups or open listings)
 }
 
 // HouseInfo is a house the products sell on.
@@ -46,7 +46,8 @@ type Market struct {
 	Mats     map[int64][]supply.Level          // Horde order book per reagent, cheapest first
 	Products map[int64]map[int64]*ProductHouse // product item → house id → market
 	Vendor   map[int64]int64                   // vendor sell price per unit
-	BoP      map[int64]bool                    // binds on pickup
+	BoP      map[int64]bool                    // binds on pickup, from the item's API tooltip
+	Variable map[int64]bool                    // ever seen under more than one variant, or only a suffixed one
 	Names    map[int64]string
 	Info     map[int64]supply.ItemInfo // name, icon and quality for the page
 }
@@ -110,6 +111,9 @@ type Row struct {
 
 const minSales = 3
 
+// minDeposit is the smallest deposit an auction costs (1s), as report.minDeposit.
+const minDeposit = 100
+
 // Rows prices every recipe of p on each house in o.
 func Rows(p Profession, m *Market, o Opts) []Row {
 	out := make([]Row, 0, len(p.Recipes))
@@ -137,14 +141,16 @@ func houseRow(rc Recipe, r Row, m *Market, h HouseInfo, o Opts) HouseRow {
 	if mult <= 0 {
 		mult = 1
 	}
-	hr.Deposit = int64(math.Round(math.Round(float64(m.Vendor[rc.Item])*o.DepositRate)*mult)) * rc.Per
+	// One post of a craft's output; the deposit has a 1s minimum per auction.
+	hr.Deposit = max(minDeposit, int64(math.Round(math.Round(float64(m.Vendor[rc.Item])*o.DepositRate)*mult))*rc.Per)
 	if r.CostOK {
 		hr.BreakEven = ceil(float64(r.Cost) / net)
-		hr.TargetPrice = ceil(float64(r.Cost+o.Target) / net)
+		hr.TargetPrice = ceil((float64(r.Cost) + float64(o.Target)) / net) // in float: no int64 overflow
 	}
+	bop := rc.BoP || m.BoP[rc.Item]
 	if ph == nil {
 		hr.State = "no_data"
-		if m.BoP[rc.Item] {
+		if bop {
 			hr.State = "bop"
 		}
 		return hr
@@ -188,9 +194,9 @@ func houseRow(rc Recipe, r Row, m *Market, h HouseInfo, o Opts) HouseRow {
 		variants += v
 	}
 	switch {
-	case m.BoP[rc.Item]:
+	case bop:
 		hr.State = "bop"
-	case variants > ph.BlankLo:
+	case m.Variable[rc.Item] || variants > ph.BlankLo:
 		hr.State = "variable"
 	case hr.List > 0:
 		hr.State = "priced"

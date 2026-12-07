@@ -49,7 +49,7 @@ func TestRowPriced(t *testing.T) {
 	if h.State != "priced" || h.List != 2200 || h.Samples != 4 || h.Window != "24h" {
 		t.Fatalf("list %+v", h)
 	}
-	if !h.HasProfit || h.Profit != 560 || h.Deposit != 20 || h.ProfitFailed != 540 {
+	if !h.HasProfit || h.Profit != 560 || h.Deposit != 100 || h.ProfitFailed != 460 { // 20c deposit, raised to the 1s minimum
 		t.Errorf("profit %+v", h)
 	}
 	if h.BreakEven != 1611 || h.TargetPrice != 6874 || h.SoldAtTarget24h != 1 || h.SoldAtTarget7d != 1 || h.ListedAtTarget != 5 {
@@ -99,7 +99,8 @@ func TestRowMultiOutput(t *testing.T) {
 	m := market(ph)
 	m.Mats = map[int64][]supply.Level{1: {{P: 50, Q: 100}}, 2: {{P: 300, Q: 1}}} // 14×50 + 300 = 1000
 	_, h := row(t, oneRecipe(2), m, opts())
-	if h.Profit != 900 || h.Deposit != 40 || h.BreakEven != 527 {
+	if h.Profit != 900 || h.Deposit != 100 || // 2×20c, raised to the 1s minimum
+		h.BreakEven != 527 {
 		t.Errorf("%+v", h)
 	}
 }
@@ -110,6 +111,25 @@ func TestRowVariable(t *testing.T) {
 	_, h := row(t, oneRecipe(1), market(ph), opts())
 	if h.State != "variable" || h.HasProfit || h.SoldLo != 5 || h.Variants["x"] != 5 {
 		t.Errorf("%+v", h)
+	}
+}
+
+// A suffixed item stays variable with only plain sales this week, and a catalogue BoP product is
+// BoP with no market at all.
+func TestRowCatalogueFacts(t *testing.T) {
+	ph := &ProductHouse{Seen: true, BlankLo: 3,
+		Sales: []Sale{{Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}}}
+	m := market(ph)
+	m.Variable = map[int64]bool{900: true}
+	if _, h := row(t, oneRecipe(1), m, opts()); h.State != "variable" || h.HasProfit {
+		t.Errorf("variable: %+v", h)
+	}
+	m = market(nil)
+	m.Products = map[int64]map[int64]*ProductHouse{}
+	p := oneRecipe(1)
+	p.Recipes[0].BoP = true
+	if _, h := row(t, p, m, opts()); h.State != "bop" {
+		t.Errorf("bop: %+v", h)
 	}
 }
 

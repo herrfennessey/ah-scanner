@@ -21,7 +21,7 @@ const volumeDays = 7
 // the database prices as of its own data. It returns houses with AsOf, Days and Partial set.
 func Load(ctx context.Context, db *sql.DB, p Profession, mats int64, houses []HouseInfo, now time.Time) (*Market, []HouseInfo, error) {
 	m := &Market{Now: now.Unix(), Mats: map[int64][]supply.Level{}, Products: map[int64]map[int64]*ProductHouse{},
-		Vendor: map[int64]int64{}, BoP: map[int64]bool{}, Names: map[int64]string{}, Info: map[int64]supply.ItemInfo{}}
+		Vendor: map[int64]int64{}, BoP: map[int64]bool{}, Variable: map[int64]bool{}, Names: map[int64]string{}, Info: map[int64]supply.ItemInfo{}}
 	reagentSet, productSet, allSet := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
 	for _, r := range p.Recipes {
 		productSet[r.Item], allSet[r.Item] = true, true
@@ -62,19 +62,23 @@ func Load(ctx context.Context, db *sql.DB, p Profession, mats int64, houses []Ho
 
 	out := make([]HouseInfo, len(houses))
 	got := make([]map[int64]*ProductHouse, len(houses))
+	vars := make([]map[int64]bool, len(houses))
 	errs := make([]error, len(houses))
 	var wg sync.WaitGroup
 	for i, h := range houses {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got[i], out[i], errs[i] = loadHouse(ctx, db, h, productSet, products, m.Now, now)
+			got[i], vars[i], out[i], errs[i] = loadHouse(ctx, db, h, productSet, products, m.Now, now)
 		}()
 	}
 	wg.Wait()
 	for i, h := range out {
 		if errs[i] != nil {
 			return nil, nil, errs[i]
+		}
+		for item := range vars[i] {
+			m.Variable[item] = true
 		}
 		for item, x := range got[i] {
 			if m.Products[item] == nil {
@@ -87,8 +91,9 @@ func Load(ctx context.Context, db *sql.DB, p Profession, mats int64, houses []Ho
 }
 
 // loadHouse reads one house's products: daily volume, purchases and open listings.
-func loadHouse(ctx context.Context, db *sql.DB, h HouseInfo, productSet map[int64]bool, products string, end int64, now time.Time) (map[int64]*ProductHouse, HouseInfo, error) {
+func loadHouse(ctx context.Context, db *sql.DB, h HouseInfo, productSet map[int64]bool, products string, end int64, now time.Time) (map[int64]*ProductHouse, map[int64]bool, HouseInfo, error) {
 	got := map[int64]*ProductHouse{}
+	variable := map[int64]bool{}
 	since := end - volumeDays*86400
 	ph := func(item int64) *ProductHouse {
 		if got[item] == nil {
@@ -98,13 +103,13 @@ func loadHouse(ctx context.Context, db *sql.DB, h HouseInfo, productSet map[int6
 	}
 	var asOf sql.NullInt64
 	if err := db.QueryRowContext(ctx, `SELECT MAX(fetched_at) FROM snapshot WHERE house_id=?`, h.ID).Scan(&asOf); err != nil {
-		return nil, h, err
+		return nil, nil, h, err
 	}
 	h.AsOf = asOf.Int64
 
 	daily, w, err := report.LoadDailyItems(ctx, db, h.ID, volumeDays, now, products)
 	if err != nil {
-		return nil, h, fmt.Errorf("daily %d: %w", h.ID, err)
+		return nil, nil, h, fmt.Errorf("daily %d: %w", h.ID, err)
 	}
 	h.Days, h.Partial = w.Days, w.Partial
 	for k, d := range daily {
@@ -148,7 +153,7 @@ func loadHouse(ctx context.Context, db *sql.DB, h HouseInfo, productSet map[int6
 			x.Sales = append(x.Sales, s)
 			return nil
 		}); err != nil {
-		return nil, h, fmt.Errorf("sales %d: %w", h.ID, err)
+		return nil, nil, h, fmt.Errorf("sales %d: %w", h.ID, err)
 	}
 
 	if err := each(ctx, db, `SELECT item_id, unit_price, SUM(qty_last) FROM auction
@@ -164,10 +169,40 @@ func loadHouse(ctx context.Context, db *sql.DB, h HouseInfo, productSet map[int6
 		x.Seen = true
 		return nil
 	}); err != nil {
-		return nil, h, fmt.Errorf("listings %d: %w", h.ID, err)
+		return nil, nil, h, fmt.Errorf("listings %d: %w", h.ID, err)
 	}
 
-	return got, h, nil
+	// All-time history: whether the item was ever traded here, and whether it comes in more than
+	// one variant (random suffixes) or only a suffixed one. A property of the item, not of this
+	// week's volume.
+	if err := each(ctx, db, `SELECT item_id, COUNT(DISTINCT variant), MAX(variant<>'') FROM item_daily
+		WHERE house_id=? AND item_id IN (SELECT value FROM json_each(?)) GROUP BY item_id`, []any{h.ID, products}, func(r *sql.Rows) error {
+		var id, n int64
+		var suffixed bool
+		if err := r.Scan(&id, &n, &suffixed); err != nil {
+			return err
+		}
+		ph(id).Seen = true
+		if n > 1 || suffixed {
+			variable[id] = true
+		}
+		return nil
+	}); err != nil {
+		return nil, nil, h, fmt.Errorf("history %d: %w", h.ID, err)
+	}
+	if err := each(ctx, db, `SELECT DISTINCT item_id FROM auction WHERE house_id=? AND closed_at IS NULL AND variant<>''
+		AND item_id IN (SELECT value FROM json_each(?))`, []any{h.ID, products}, func(r *sql.Rows) error {
+		var id int64
+		if err := r.Scan(&id); err != nil {
+			return err
+		}
+		ph(id).Seen = true
+		variable[id] = true
+		return nil
+	}); err != nil {
+		return nil, nil, h, fmt.Errorf("suffixed listings %d: %w", h.ID, err)
+	}
+	return got, variable, h, nil
 }
 
 func ids(set map[int64]bool) string {
