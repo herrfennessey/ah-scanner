@@ -113,6 +113,23 @@ AHC.ReadList(done); runAll()
 eq("next page adds", units(7), 8)
 eq("per-unit price", AHC.Visit.listings[7][1].unit, 500)
 
+-- Final review: listings bought or gone drop out. The same page read again without the item
+-- empties it; a new exact search by its name that finds nothing empties it too.
+rows = {{id = 7, count = 6, buyout = 6 * 500}, {id = 8, count = 1, buyout = 100}}
+QueryAuctionItems("", nil, nil, 0)
+AHC.ReadList(done); runAll()
+eq("before buying", units(7), 6)
+rows = {{id = 8, count = 1, buyout = 100}}
+AHC.ReadList(done); runAll()
+eq("bought out: gone from the same page", units(7), 0)
+rows = {{id = 7, count = 6, buyout = 6 * 500}}
+QueryAuctionItems("", nil, nil, 0)
+AHC.ReadList(done); runAll()
+rows = {}
+QueryAuctionItems("widget", nil, nil, 0, nil, nil, false, true)
+AHC.ReadList(done); runAll()
+eq("searched by name, none left", units(7), 0)
+
 -- Bid-only listings are kept with unit 0 (FindDeals skips them); the event reads the list.
 rows = {{id = 7, count = 4, buyout = 0}}
 QueryAuctionItems("Widget", nil, nil, 0)

@@ -5,6 +5,56 @@ AHC = AHC or {}
 local STALE = 6 * 3600
 local HOUSES = {[113] = "Horde", [116] = "Blackwater"}
 
+-- take fills from listings (cheapest first) up to cap units priced at most maxUnit; returns the
+-- units, the dearest price taken and how many of each listing were taken.
+local function take(ls, cap, maxUnit)
+  local units, price, taken = 0, 0, {}
+  for i, l in ipairs(ls) do
+    if units >= cap or l.unit > maxUnit then break end
+    local n = math.min(l.count, cap - units)
+    units, price, taken[i] = units + n, l.unit, n
+  end
+  return units, price, taken
+end
+
+-- judge one item's live listings against its limit. For a relist the live listings also compete
+-- with the resale: units near it beyond what the NUC allowed for (c) shrink the cap, and a cheaper
+-- one lowers the resale, and so the net per unit, by the difference after the cut.
+local function judge(id, d, lim, house, ls, cut)
+  local live = {}
+  for _, l in ipairs(ls) do
+    if l.unit and l.count and l.unit > 0 and l.count > 0 then live[#live + 1] = l end
+  end
+  table.sort(live, function(a, b) return a.unit < b.unit end)
+  local cap, sell, net = lim.n, lim.s, lim.e
+  local units, price, taken = take(live, cap, lim.u)
+  if lim.h == house then
+    local near, cheapest = 0, nil
+    for i, l in ipairs(live) do
+      local left = l.count - (taken[i] or 0)
+      if left > 0 then
+        if l.unit <= 1.1 * lim.s then near = near + left end
+        if not cheapest then cheapest = l.unit end
+      end
+    end
+    local extra = near - (lim.c or 0)
+    if extra > 0 then cap = cap - extra end
+    if cheapest and cheapest - 1 < sell then
+      sell = cheapest - 1
+      net = lim.e - math.floor((lim.s - sell) * (1 - cut) + 0.5)
+    end
+    if cap < 1 then return nil end
+    units, price, taken = take(live, cap, math.min(lim.u, net - 1))
+  end
+  if units == 0 then return nil end
+  local profit = 0
+  for i, l in ipairs(live) do
+    if taken[i] then profit = profit + taken[i] * (net - l.unit) end
+  end
+  return {id = id, name = d.nm, units = units, price = price, limit = lim.u, sell = sell, sellHouse = lim.h,
+    play = lim.p, profit = profit}
+end
+
 -- AHC.FindDeals takes listings = {[itemID] = {{unit = copper per unit, count = units}, ...}} seen on
 -- house, and returns the deals sorted by profit, most first: {id, name, units, price (the dearest
 -- unit taken), limit, sell, sellHouse, play, profit}.
@@ -19,25 +69,8 @@ function AHC.FindDeals(data, house, listings, now)
     local d = data.deals[id]
     local lim = d and d.b and d.b[house]
     if lim then
-      local cheap = {}
-      for _, l in ipairs(ls) do
-        if l.unit and l.count and l.unit > 0 and l.count > 0 and l.unit <= lim.u then
-          cheap[#cheap + 1] = l
-        end
-      end
-      table.sort(cheap, function(a, b) return a.unit < b.unit end)
-      local units, profit, price = 0, 0, 0
-      for _, l in ipairs(cheap) do
-        if units >= lim.n then break end
-        local take = math.min(l.count, lim.n - units)
-        units = units + take
-        profit = profit + take * (lim.e - l.unit)
-        price = l.unit
-      end
-      if units > 0 and profit >= floor then
-        rows[#rows + 1] = {id = id, name = d.nm, units = units, price = price, limit = lim.u, sell = lim.s,
-          sellHouse = lim.h, play = lim.p, profit = profit}
-      end
+      local r = judge(id, d, lim, house, ls, data.cut and data.cut[lim.h] or 0)
+      if r and r.profit >= floor then rows[#rows + 1] = r end
     end
   end
   table.sort(rows, function(a, b)

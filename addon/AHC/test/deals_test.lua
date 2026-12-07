@@ -15,7 +15,7 @@ local function data()
   return {
     v = 2, generated = now, start = now, cut = {[113] = 0.05}, items = {}, minprofit = 10000,
     deals = {
-      [1] = {nm = "Widget", b = {[113] = {u = 1000, n = 30, s = 1500, h = 113, e = 1400, p = "hold"}}},
+      [1] = {nm = "Widget", b = {[113] = {u = 1000, n = 30, s = 1500, h = 116, e = 1400, p = "hold"}}}, -- resold on Blackwater
       [2] = {nm = "Gadget", b = {[113] = {u = 5000, n = 10, s = 9000, h = 116, e = 7500, p = "check_in"}}},
     },
   }
@@ -32,7 +32,7 @@ eq("highest price taken", r.price, 900)
 eq("profit", r.profit, 20 * (1400 - 800) + 10 * (1400 - 900))
 eq("limit", r.limit, 1000)
 eq("sell", r.sell, 1500)
-eq("sell house", r.sellHouse, 113)
+eq("sell house", r.sellHouse, 116)
 eq("play", r.play, "hold")
 
 -- Under the minimum profit: nothing.
@@ -55,6 +55,22 @@ eq("no data", #AHC.FindDeals(nil, 113, {[1] = {{unit = 500, count = 30}}}, now),
 rows = AHC.FindDeals(data(), 113, {[1] = {{unit = 500, count = 30}}, [2] = {{unit = 1000, count = 10}}}, now)
 eq("two rows", #rows, 2)
 eq("most profit first", rows[1] and rows[1].id, 2)
+
+-- Final review: a relist competes with live listings the hourly book didn't have. More live units
+-- near the resale than the NUC allowed for (c) shrink the cap; a cheaper live listing lowers the
+-- resale (net drops by the difference after the cut).
+local rl = data()
+rl.cut = {[113] = 0.05}
+rl.deals[3] = {nm = "Relist", b = {[113] = {u = 1000, n = 100, s = 1500, h = 113, e = 1400, c = 0, p = "hold"}}}
+eq("wall of new competition drops it",
+  #AHC.FindDeals(rl, 113, {[3] = {{unit = 800, count = 20}, {unit = 1100, count = 300}}}, now), 0)
+rows = AHC.FindDeals(rl, 113, {[3] = {{unit = 500, count = 50}, {unit = 1300, count = 5}}}, now)
+eq("small competition keeps it", #rows, 1)
+eq("resale under the cheaper live listing", rows[1] and rows[1].sell, 1299)
+eq("profit at the lower resale", rows[1] and rows[1].profit, 50 * (1400 - math.floor(201 * 0.95 + 0.5) - 500))
+eq("allowed-for competition doesn't shrink it", #AHC.FindDeals(rl, 113, {[3] = {{unit = 500, count = 50}}}, now), 1)
+rl.deals[3].b[113].c = 400
+eq("competition the NUC allowed for", #AHC.FindDeals(rl, 113, {[3] = {{unit = 800, count = 20}, {unit = 1600, count = 300}}}, now), 1)
 
 -- Money and the line.
 eq("money 1g20s", AHC.Money(12050), "1g20s")

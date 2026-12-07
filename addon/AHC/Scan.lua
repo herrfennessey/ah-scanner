@@ -7,7 +7,7 @@ local BATCH = 500 -- rows read per frame: a full scan has tens of thousands
 local COUNT, BUYOUT, ITEMID = 3, 10, 17
 
 local override -- "horde" | "blackwater" from /ahc house, until the AH closes
-local query, page = 0, 0 -- the last QueryAuctionItems: page 0 starts a new query
+local query, page, qname = 0, 0, "" -- the last QueryAuctionItems: page 0 starts a new query
 
 local function newVisit(house)
   -- items[id] = {query = n, pages = {[page] = listings}}; listings = flattened for FindDeals.
@@ -39,7 +39,7 @@ function AHC.ReadList(onDone)
   if reading then again = true; return end
   reading = true
   local n = GetNumAuctionItems("list") or 0
-  local q, p = query, page
+  local q, p, name = query, page, qname
   local seen = {}
   local i = 1
   local function step()
@@ -68,6 +68,21 @@ function AHC.ReadList(onDone)
       it.pages[p] = t
       v.listings[id] = flatten(it)
     end
+    -- Gone: an item this page held before but not now, and an item searched by name and not found.
+    for id, it in pairs(v.items) do
+      if not seen[id] and it.query == q and it.pages[p] then
+        it.pages[p] = nil
+        v.listings[id] = flatten(it)
+      end
+    end
+    if p == 0 and name ~= "" and AHC_DATA and type(AHC_DATA.deals) == "table" then
+      for id, d in pairs(AHC_DATA.deals) do
+        if not seen[id] and d.nm and d.nm:lower() == name then
+          v.items[id] = {query = q, pages = {}}
+          v.listings[id] = nil
+        end
+      end
+    end
     reading = false
     local ok, err = pcall(onDone or AHC.OnDeals, AHC.FindDeals(AHC_DATA, v.house, v.listings, time()))
     if not ok and print then print("AHC: " .. tostring(err)) end
@@ -80,9 +95,10 @@ function AHC.ReadList(onDone)
 end
 
 if QueryAuctionItems and hooksecurefunc then
-  hooksecurefunc("QueryAuctionItems", function(_, _, _, pg)
+  hooksecurefunc("QueryAuctionItems", function(text, _, _, pg)
     page = pg or 0
     if page == 0 then query = query + 1 end
+    qname = type(text) == "string" and text:gsub('"', ""):lower() or ""
   end)
 end
 
