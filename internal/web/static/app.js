@@ -1456,13 +1456,185 @@ function supplyChart(s, all, range) {
 }
 
 /* router */
+/* professions: every recipe of a profession, costed from Horde materials and priced per house */
+const PROF_STATE = {
+  priced: "", thin: "Fewer than 3 purchases in 7 days", variable: "Random suffixes: profit unknown",
+  bop: "Binds on pickup", ambiguous: "Listings ended, none known sold", no_purchases: "No purchases in 7 days", no_data: "Never seen here",
+};
+const PROF_STATE_SHORT = { priced: "", thin: "thin", variable: "variable", bop: "BoP", ambiguous: "unclear", no_purchases: "no buyers", no_data: "no data" };
+let profGen = 0;
+const houseShort = (h) => (h.name || h.faction || "").replace(/ Auction House$/, "");
+// skillClass is the colour the trainer window shows for a recipe at this skill: "" when unknown.
+function skillClass(r, skill) {
+  if (!skill) return "";
+  if (r.learn && skill < r.learn) return "sk-locked";
+  if (!r.yellow || !r.grey) return "";
+  return skill >= r.grey ? "sk-grey" : skill >= r.green ? "sk-green" : skill >= r.yellow ? "sk-yellow" : "sk-orange";
+}
+const skillNum = (v, est) => v ? String(v) : `<span class="none">?</span>`;
+function profProfit(h) {
+  if (!h) return `<span class="none">—</span>`;
+  if (!h.has_profit) return `<span class="none" title="${esc(PROF_STATE[h.state] || "")}">${esc(PROF_STATE_SHORT[h.state] || "—")}</span>`;
+  return `<span class="${h.profit > 0 ? "pos" : "neg"}">${money(h.profit)}</span>`;
+}
+function profDetail(r, d, items) {
+  const mats = r.mats.map((m) => `<div>${count(m.qty)} × ${supplyLink(m.item, items[m.item]?.name || m.name || `Item #${m.item}`)}: ${m.ok ? money(m.cost) : `<span class="none">not enough listed</span>`}</div>`).join("");
+  const houses = r.houses.map((h, i) => {
+    const hi = d.houses[i];
+    const vars = h.variants ? Object.entries(h.variants).sort((a, b) => b[1] - a[1]) : [];
+    return `<div class="prof-house"><h4>${esc(houseShort(hi))} <span class="aside">${Math.round(hi.cut * 100)}% cut${hi.deposit_mult > 1 ? `, ${hi.deposit_mult}× deposit` : ""}</span></h4>
+      <dl>
+        <dt>Buyers paid</dt><dd>${h.list ? `${money(h.list)} <span class="sub-num">median of ${count(h.samples)} purchases, ${esc(h.window)}</span>` : `<span class="none">${esc(PROF_STATE[h.state] || "—")}</span>`}</dd>
+        <dt>Cheapest listed</dt><dd>${money(h.floor)}${h.list ? `<span class="sub-num">${count(h.units_at_or_below)} at or below what buyers paid</span>` : ""}</dd>
+        <dt>Break-even</dt><dd>${money(h.break_even)}</dd>
+        <dt>For ${plain(d.target)} profit</dt><dd>${money(h.target_price)}<span class="sub-num">${count(h.sold_at_target_7d)} sold at or above in 7 d, ${count(h.sold_at_target_24h)} in 24 h; ${count(h.listed_at_target)} listed at or below</span></dd>
+        <dt>If the first post fails</dt><dd>${h.has_profit ? `<span class="${h.profit_failed > 0 ? "pos" : "neg"}">${money(h.profit_failed)}</span>` : "—"}<span class="sub-num">deposit ${money(h.deposit)} per ${d.deposit_hours} h post</span></dd>
+        <dt>Sold per day</dt><dd>${range(h.sold_est, h.sold_lo, h.sold_hi)}</dd>
+        ${vars.length ? `<dt>By suffix</dt><dd>${vars.slice(0, 8).map(([k, v]) => `${esc(k)}: ${num(v)}/d`).join(", ")}${vars.length > 8 ? `, +${vars.length - 8} more` : ""}</dd>` : ""}
+      </dl></div>`;
+  }).join("");
+  return `<div class="prof-detail-grid"><div><h4>Materials, bought on Horde</h4>${mats}<p class="fine">Vendor pays ${money(r.vendor * r.per)} for a craft's output.</p></div>${houses}</div>`;
+}
+async function renderProfessions() {
+  const gen = ++profGen;
+  const f = {
+    prof: store.get("profKey", "leatherworking"), skill: store.get("profSkill", 0), target: store.get("profTarget", 50),
+    hideGrey: store.get("profHideGrey", true), hideUnpriced: store.get("profHideUnpriced", false),
+    hideOffList: store.get("profHideOffList", false), minSold: store.get("profMinSold", 0),
+    sort: store.get("profSort", "profit"), dir: store.get("profDir", "desc"),
+  };
+  $("#view").innerHTML = `
+    <section class="panel flips-panel">
+      <div class="flips-head"><div>
+        <h2 class="panel-title">Professions</h2>
+        <p class="flips-lede">Every recipe, costed by buying its materials on Horde now, against what buyers really paid for the product on each house. Profit and how fast it sells are separate columns: sort by either.</p>
+      </div></div>
+      <form class="up-form" id="prof-form">
+        <label>Profession <select name="prof" id="prof-pick"><option value="${esc(f.prof)}">…</option></select></label>
+        <label>My skill <input name="skill" type="number" min="0" max="350" step="1" value="${f.skill || ""}" style="width:5em"></label>
+        <label>Target profit <input name="target" type="number" min="0" step="5" value="${f.target}" style="width:5em"> s</label>
+        <label>Min sold/day <input name="minSold" type="number" min="0" step="1" value="${f.minSold || ""}" style="width:4.5em"></label>
+        <label><input type="checkbox" name="hideGrey" ${f.hideGrey ? "checked" : ""}> Hide grey for me</label>
+        <label><input type="checkbox" name="hideUnpriced" ${f.hideUnpriced ? "checked" : ""}> Hide without a price</label>
+        <label><input type="checkbox" name="hideOffList" ${f.hideOffList ? "checked" : ""}> Hide not on Forever list</label>
+      </form>
+      <div id="prof-out" aria-live="polite"><div class="empty-state">Pricing recipes…</div></div>
+    </section>`;
+  api("/api/professions").then((list) => {
+    const pick = $("#prof-pick");
+    if (pick && gen === profGen) pick.innerHTML = list.map((p) => `<option value="${esc(p.key)}" ${p.key === f.prof ? "selected" : ""}>${esc(p.name)} (${count(p.recipes)})</option>`).join("");
+  }).catch(() => {});
+  let d = null;
+  const open = new Set();
+  const out = $("#prof-out");
+  const sortVal = (r) => {
+    const h = r.houses[0] || {}, b = r.houses[1] || {};
+    switch (f.sort) {
+      case "name": return r.name;
+      case "learn": return r.learn || 999;
+      case "yellow": return r.yellow || 999;
+      case "cost": return r.cost_ok ? r.cost : Infinity;
+      case "list": return h.list || -Infinity;
+      case "roi": return h.has_profit ? h.roi : -Infinity;
+      case "sold": return h.sold_lo || 0;
+      case "below": return h.list ? h.units_at_or_below : -Infinity;
+      case "bwprofit": return b.has_profit ? b.profit : -Infinity;
+      case "bwsold": return b.sold_lo || 0;
+      default: return h.has_profit ? h.profit : -Infinity;
+    }
+  };
+  const draw = () => {
+    if (!d || gen !== profGen || !out.isConnected) return;
+    const items = d.items || {};
+    let rows = d.rows.filter((r) => {
+      const h = r.houses[0] || {};
+      if (f.hideGrey && f.skill && r.grey && f.skill >= r.grey) return false;
+      if (f.hideUnpriced && !r.houses.some((x) => x.has_profit)) return false;
+      if (f.hideOffList && !r.on_forever_list) return false;
+      if (f.minSold && (h.sold_lo || 0) < f.minSold) return false;
+      return true;
+    });
+    const sgn = f.dir === "asc" ? 1 : -1;
+    rows.sort((a, b) => {
+      const x = sortVal(a), y = sortVal(b);
+      return (typeof x === "string" ? x.localeCompare(y) : x - y) * sgn || a.name.localeCompare(b.name);
+    });
+    const th = (key, label, title = "") => `<th data-sort="${key}" ${title ? `title="${esc(title)}"` : ""} class="sortable ${f.sort === key ? "sorted " + f.dir : ""}" aria-sort="${f.sort === key ? (f.dir === "asc" ? "ascending" : "descending") : "none"}">${label}</th>`;
+    const bw = d.houses[1];
+    const body = rows.map((r) => {
+      const h = r.houses[0] || {}, b = r.houses[1];
+      const key = `${r.recipe}`;
+      const tag = r.on_forever_list ? "" : ` <span class="tag" title="No row on the Forever pattern list${r.origin !== "both" ? `; ${esc(r.origin)}` : ""}">not on list</span>`;
+      const src = r.source && r.source !== "?" ? ` <span class="sub-num">${esc(r.source)}</span>` : "";
+      return `<tr class="prof-row ${skillClass(r, f.skill)}" data-key="${key}" tabindex="0" aria-expanded="${open.has(key)}">
+        <td>${supplyItem(items, r.item, `${r.per > 1 ? `<span class="sub-num">makes ${r.per}</span>` : ""}`)}${tag}</td>
+        <td data-label="Learn">${skillNum(r.learn)}${src}</td>
+        <td data-label="Yellow / green / grey" class="sk-cell">${r.yellow ? `<span class="sk-y">${r.yellow}</span> <span class="sk-g">${r.green}</span> <span class="sk-gr">${r.grey}</span>` : `<span class="none">?</span>`}</td>
+        <td data-label="Cost">${r.cost_ok ? money(r.cost) : `<span class="none" title="Not enough of a material listed on Horde">short</span>`}</td>
+        <td data-label="Buyers paid">${money(h.list)}</td>
+        <td data-label="Profit">${profProfit(h)}</td>
+        <td data-label="ROI">${h.has_profit ? `${Math.round(h.roi * 100)}%` : "—"}</td>
+        <td data-label="Sold/day">${num(h.sold_lo)}</td>
+        <td data-label="Listed ≤ paid">${h.list ? count(h.units_at_or_below) : "—"}</td>
+        ${bw ? `<td data-label="${esc(houseShort(bw))} profit">${profProfit(b)}</td><td data-label="${esc(houseShort(bw))} sold/day">${num(b && b.sold_lo)}</td>` : ""}
+      </tr>${open.has(key) ? `<tr class="prof-detail"><td colspan="${bw ? 11 : 9}">${profDetail(r, d, items)}</td></tr>` : ""}`;
+    }).join("");
+    const asOf = d.houses.map((h) => `${esc(houseShort(h))} ${ago(h.as_of)}${h.partial ? " (today only)" : ""}`).join(", ");
+    out.innerHTML = `
+      <p class="fine">${count(rows.length)} of ${count(d.rows.length)} recipes. Click a recipe for its materials, break-even and the price for ${plain(d.target)} profit.</p>
+      <div class="scroll-x"><table class="mini flips prof">
+        <thead><tr>${th("name", "Recipe")}${th("learn", "Learn", "Skill to learn it (Forever pattern list)")}${th("yellow", "Y / G / Gr", "Skill where it turns yellow, green, grey")}${th("cost", "Cost", "One craft's materials, bought through the Horde listings")}${th("list", "Paid", "Median of what buyers paid on Horde")}${th("profit", "Profit", "Per craft if it sells on the first post, after the cut")}${th("roi", "ROI")}${th("sold", "Sold/d", "Units sold per day on Horde, the tracker's lower bound")}${th("below", "≤ Paid", "Units listed at or below what buyers paid")}${bw ? th("bwprofit", `${esc(houseShort(bw))} profit`) + th("bwsold", "Sold/d") : ""}</tr></thead>
+        <tbody>${body || `<tr><td colspan="11">${emptyState("No recipes match", "Loosen the filters above.")}</td></tr>`}</tbody>
+      </table></div>
+      <p class="fine">Materials are priced on Horde for every house. Buyers paid: the median purchase over 24 h (3 or more), else 7 days. Sold/day is the low end of the tracker's range: listings posted and bought between scans are never seen. Deposits come back on a sale; one ${d.deposit_hours} h post that doesn't sell loses ${Math.round(100 * (d.houses[0]?.deposit_mult || 1) * 0.2)}% of the vendor price on Horde (${bw && bw.deposit_mult > 1 ? `${bw.deposit_mult}× on ${esc(houseShort(bw))}` : ""}). Recipes from the WoW Forever client ${esc(d.client_build)} and the Blizzard API; learn skills from the Warcraft Wiki. Data: ${asOf}.</p>`;
+  };
+  const load = async () => {
+    out.innerHTML = `<div class="empty-state">Pricing recipes…</div>`;
+    try {
+      const res = await api(`/api/professions?prof=${encodeURIComponent(f.prof)}&target=${Math.round((+f.target || 0) * 100)}`);
+      if (gen !== profGen) return;
+      d = res;
+      draw();
+    } catch (err) {
+      if (gen === profGen && out.isConnected) out.innerHTML = emptyState("Can't price recipes yet", esc(err.message));
+    }
+  };
+  $("#prof-form").addEventListener("submit", (e) => e.preventDefault());
+  $("#prof-form").addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.type === "checkbox") f[t.name] = t.checked;
+    else if (t.name === "prof") f.prof = t.value;
+    else f[t.name] = Math.max(0, +t.value || 0);
+    store.set("profKey", f.prof); store.set("profSkill", f.skill); store.set("profTarget", f.target); store.set("profMinSold", f.minSold);
+    store.set("profHideGrey", f.hideGrey); store.set("profHideUnpriced", f.hideUnpriced); store.set("profHideOffList", f.hideOffList);
+    if (t.name === "prof" || t.name === "target") load(); else draw();
+  });
+  out.addEventListener("click", (e) => {
+    const s = e.target.closest("th[data-sort]");
+    if (s) {
+      const k = s.dataset.sort;
+      f.dir = f.sort === k ? (f.dir === "asc" ? "desc" : "asc") : (k === "name" || k === "learn" || k === "yellow" || k === "cost" ? "asc" : "desc");
+      f.sort = k; store.set("profSort", f.sort); store.set("profDir", f.dir);
+      return draw();
+    }
+    if (e.target.closest("a, [data-tip-item], details")) return;
+    const tr = e.target.closest("tr.prof-row");
+    if (tr) { open.has(tr.dataset.key) ? open.delete(tr.dataset.key) : open.add(tr.dataset.key); draw(); }
+  });
+  out.addEventListener("keydown", (e) => {
+    const tr = e.target.closest("tr.prof-row");
+    if (tr && e.key === "Enter") { open.has(tr.dataset.key) ? open.delete(tr.dataset.key) : open.add(tr.dataset.key); draw(); out.querySelector(`tr[data-key="${tr.dataset.key}"]`)?.focus(); }
+  });
+  load();
+}
+
 function route() {
   hideTip();
   const h = location.hash || "#/";
   const [path, qs] = h.slice(1).split("?");
   const params = new URLSearchParams(qs || "");
   const m = path.match(/^\/item\/(\d+)/);
-  const section = path.startsWith("/upgrades") ? "upgrades" : path.startsWith("/status") ? "status" : path.startsWith("/supply") ? "supply" : (m || path.startsWith("/browse")) ? "browse" : "advisor";
+  const section = path.startsWith("/upgrades") ? "upgrades" : path.startsWith("/professions") ? "professions" : path.startsWith("/status") ? "status" : path.startsWith("/supply") ? "supply" : (m || path.startsWith("/browse")) ? "browse" : "advisor";
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === section));
   $("#hero").classList.toggle("compact", section !== "browse" || !!m);
   $("#layout").classList.toggle("full", section !== "browse");
@@ -1471,6 +1643,7 @@ function route() {
   if (section === "status") return renderStatus();
   if (section === "supply") return renderSupply();
   if (section === "upgrades") return renderUpgrades();
+  if (section === "professions") return renderProfessions();
   if (section === "advisor") return renderFlips();
   refreshList();
 }
