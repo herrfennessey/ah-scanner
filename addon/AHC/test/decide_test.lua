@@ -38,8 +38,13 @@ eq("weeks-old purchase sells", v, "sell")
 now = start + 2 * H
 v, u = AHC.Decide(data(), 1, now, {price = 990, time = now})
 eq("under cost holds", v, "hold"); eq("until the window ends (no later S)", u, now + 43200)
-v, u = AHC.Decide(data(nil, "HHSHHS" .. ("H"):rep(42)), 1, now, {price = 990, time = now})
-eq("under cost holds to the next S", u, start + 5 * H)
+-- Only a new floor can change an under-cost answer, so it holds to the window's end, not to an
+-- "S" hour that would just roll forward an hour at a time.
+v, u = AHC.Decide(data(nil, ("S"):rep(48)), 1, now, {price = 990, time = now})
+eq("under cost on an all-S schedule holds to the window end", u, now + 43200)
+-- A schedule hold never promises a time past the window: it would say Sell before then.
+v, u = AHC.Decide(data(nil, ("H"):rep(20) .. ("S"):rep(28)), 1, start, {price = 1, time = start - 40000})
+eq("schedule hold within the window", v, "hold"); eq("capped at the window end", u, start - 40000 + 43200)
 v = AHC.Decide(data(0), 1, now, {price = 990, time = now})
 eq("nothing listed skips the cost check", v, "sell")
 

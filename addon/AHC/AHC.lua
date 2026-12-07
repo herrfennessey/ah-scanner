@@ -56,11 +56,25 @@ local function hasLine(tip)
   return false
 end
 
+-- inBags counts the item in your bags (and bank): the line is for things you hold, not vendor,
+-- loot or chat-link tooltips.
+local function inBags(id)
+  local f = (C_Item and C_Item.GetItemCount) or GetItemCount
+  if not f then return true end -- no way to count: show the line rather than never
+  return (f(id, true) or 0) > 0
+end
+
+local function itemName(itemLink)
+  local name = C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(itemLink)
+  if not name and GetItemInfo then name = GetItemInfo(itemLink) end
+  return name
+end
+
 local function annotate(tip, itemLink)
   if not tip or not itemLink or not AHC_DATA then return end
   local id = tonumber(itemLink:match("item:(%d+)"))
-  if not id or not AHC_DATA.items or not AHC_DATA.items[id] then return end
-  local name = C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(itemLink) or GetItemInfo(itemLink)
+  if not id or not AHC_DATA.items or not AHC_DATA.items[id] or not inBags(id) then return end
+  local name = itemName(itemLink)
   local verdict, untilT, house = AHC.Decide(AHC_DATA, id, time(), AHC.Bought(itemLink, name))
   local line = AHC.Line(verdict, untilT, house, function(t) return date("%H:%M", t) end)
   if line and not hasLine(tip) then

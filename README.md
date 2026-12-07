@@ -332,17 +332,20 @@ success, the last new data, and consecutive failures. `ahc health` and the optio
 Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
 `AHC: Hold until 15:00`, with `on Blackwater` when that house nets more after its cut and deposit.
 
-- **Where the advice comes from.** After each publish the collector works out, for every item with
-  10+ sales in 14 days on Horde or Blackwater, which hours of the next 48 are good to post in
-  (on Horde, the usual lowest price in that Berlin 3-hour block is within 3% of the item's best
-  block; on Blackwater any hour with buyers, since waiting didn't pay there in the replay,
-  `research/sellhold.py`; the current hour holds when a supply surge has pushed the price 20%
-  under usual), the latest floor,
-  a 24 h deposit and a hold window (12 h + twice the median time a listing took to sell, up to 7
-  days). It's served as Lua at `/api/addon/data.lua`.
+- **Where the advice comes from.** After each publish the collector works out, for every item
+  with 10+ confirmed sales in 14 days on Horde or Blackwater, which of the next 48 hours are good
+  to post in. For Horde commodities buying 100+ units a day, that's the hours whose Berlin 3-hour
+  block usually has a lowest price within 3% of the item's best block; everything else may post
+  in any hour with buyers (waiting didn't pay on Blackwater in the replay, `research/sellhold.py`,
+  and wasn't scored on gear or thin items). The current hour holds when a supply surge has pushed
+  the price 20% under usual. Each item also gets the latest floor, a 24 h deposit and a hold
+  window (12 h + twice the median time a listing took to sell, up to 7 days). It's served as Lua
+  at `/api/addon/data.lua`.
 - **Flips.** The addon reads your last purchase of the item from Journalator. Past the window it says
   `Sell`. Otherwise it holds while the floor, after the cut and deposit, is under what you paid.
-- **Stale data shows nothing**: no line when the file is more than 6 hours old.
+- **Only on items you hold**, and no line when the file is more than 6 hours old.
+- **Holding past cost** (the floor after the cut and deposit is under what you paid) shows the
+  window's end: only a new floor at the next sync can change that answer.
 
 Install (the client needs a full restart the first time, `/reload` after that):
 

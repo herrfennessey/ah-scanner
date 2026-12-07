@@ -30,15 +30,17 @@ function AHC.Decide(data, itemID, now, bought)
   if bought and bought.time and now - bought.time > e.w then
     return "sell", nil, house
   end
+  local windowEnd = bought and bought.time and (bought.time + e.w)
   if e.s:sub(i + 1, i + 1) == "H" then
-    return "hold", nextSell(e.s, data.start, i), house
+    -- Never promise a time past the window: the line turns to Sell then.
+    local untilT = nextSell(e.s, data.start, i)
+    if windowEnd and (not untilT or windowEnd < untilT) then untilT = windowEnd end
+    return "hold", untilT, house
   end
   local cut = (data.cut and data.cut[house]) or 0
   if bought and bought.price and e.f > 0 and e.f * (1 - cut) - e.d < bought.price then
-    local untilT = nextSell(e.s, data.start, i)
-    local windowEnd = bought.time and (bought.time + e.w)
-    if windowEnd and (not untilT or windowEnd < untilT) then untilT = windowEnd end
-    return "hold", untilT, house
+    -- Under cost: only a new floor (next sync) can change that, so hold to the window's end.
+    return "hold", windowEnd, house
   end
   return "sell", nil, house
 end
