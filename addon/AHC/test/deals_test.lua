@@ -69,6 +69,13 @@ eq("small competition keeps it", #rows, 1)
 eq("resale under the cheaper live listing", rows[1] and rows[1].sell, 1299)
 eq("profit at the lower resale", rows[1] and rows[1].profit, 50 * (1400 - math.floor(201 * 0.95 + 0.5) - 500))
 eq("allowed-for competition doesn't shrink it", #AHC.FindDeals(rl, 113, {[3] = {{unit = 500, count = 50}}}, now), 1)
+-- A much lower resale lowers the limit in proportion: 1001 -> resale 1000 nets 925, so the most
+-- to pay is 1000 * 925 / 1400 = 660, not 924. 99 at 800 would clear the 1g floor (+1g24s) at a
+-- 15.6% return, under the 20% the limit stands for.
+eq("lower resale keeps the return", #AHC.FindDeals(rl, 113, {[3] = {{unit = 800, count = 99}, {unit = 1001, count = 1}}}, now), 0)
+-- Taking less leaves cheap units behind, and they compete with the resale too: 100 at 500 and 30
+-- at 1400 shrink the cap to 70, so 30 at 500 stay listed: the resale goes to 499, under the limit.
+eq("left-behind units compete", #AHC.FindDeals(rl, 113, {[3] = {{unit = 500, count = 100}, {unit = 1400, count = 30}}}, now), 0)
 rl.deals[3].b[113].c = 400
 eq("competition the NUC allowed for", #AHC.FindDeals(rl, 113, {[3] = {{unit = 800, count = 20}, {unit = 1600, count = 300}}}, now), 1)
 

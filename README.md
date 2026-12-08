@@ -371,7 +371,7 @@ Nothing is bought for you.
   expected-profit check. The addon only compares live prices with these and shows deals making
   at least 1g (`minprofit` in the data, so it changes without an addon update). On a relist, live
   listings near the resale that the NUC didn't count shrink the cap, and a cheaper one lowers the
-  resale.
+  resale and, in proportion, the most to pay.
 - **Which house.** A Horde auctioneer means Horde; a factionless one in Booty Bay means Blackwater.
   Anywhere else the tab says the house is unknown: `/ahc house horde|blackwater` sets it until
   you close the auction house.

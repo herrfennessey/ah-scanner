@@ -29,22 +29,32 @@ local function judge(id, d, lim, house, ls, cut)
   local cap, sell, net = lim.n, lim.s, lim.e
   local units, price, taken = take(live, cap, lim.u)
   if lim.h == house then
-    local near, cheapest = 0, nil
-    for i, l in ipairs(live) do
-      local left = l.count - (taken[i] or 0)
-      if left > 0 then
-        if l.unit <= 1.1 * lim.s then near = near + left end
-        if not cheapest then cheapest = l.unit end
+    -- What isn't taken competes with the resale, and taking less leaves more of it: repeat until
+    -- the purchase settles (each pass takes no more than the last, so it always does).
+    while true do
+      local near, cheapest = 0, nil
+      for i, l in ipairs(live) do
+        local left = l.count - (taken[i] or 0)
+        if left > 0 then
+          if l.unit <= 1.1 * lim.s then near = near + left end
+          if not cheapest then cheapest = l.unit end
+        end
       end
+      cap, sell, net = lim.n, lim.s, lim.e
+      local extra = near - (lim.c or 0)
+      if extra > 0 then cap = cap - extra end
+      if cheapest and cheapest - 1 < sell then
+        sell = cheapest - 1
+        net = lim.e - math.floor((lim.s - sell) * (1 - cut) + 0.5)
+      end
+      if cap < 1 or net < 1 then return nil end
+      -- A lower resale lowers the limit in proportion, so it keeps the NUC's minimum return.
+      local maxUnit = math.min(lim.u, net - 1, math.floor(lim.u * net / lim.e))
+      local u2, p2, t2 = take(live, cap, maxUnit)
+      local settled = u2 == units
+      units, price, taken = u2, p2, t2
+      if settled or units == 0 then break end
     end
-    local extra = near - (lim.c or 0)
-    if extra > 0 then cap = cap - extra end
-    if cheapest and cheapest - 1 < sell then
-      sell = cheapest - 1
-      net = lim.e - math.floor((lim.s - sell) * (1 - cut) + 0.5)
-    end
-    if cap < 1 then return nil end
-    units, price, taken = take(live, cap, math.min(lim.u, net - 1))
   end
   if units == 0 then return nil end
   local profit = 0
