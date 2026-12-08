@@ -20,14 +20,29 @@ function AHC.DetectHouse(faction, subzone, ov)
   return nil
 end
 
--- Judge once after a burst of events (a browse arrives in many batches).
+-- AHC.VisitInfo: how much of the auction house this visit has read (items browsed or opened).
+function AHC.VisitInfo()
+  local seen, n = {}, 0
+  for _, t in ipairs({AHC.Visit.browse, AHC.Visit.exact}) do
+    for id in pairs(t) do
+      if not seen[id] then seen[id], n = true, n + 1 end
+    end
+  end
+  return {read = n}
+end
+
+-- Judge once after a burst of events (a browse arrives in many batches). The game hides Lua errors
+-- by default, so a failure is printed rather than lost.
 local pending = false
 local function judgeSoon()
   if pending then return end
   pending = true
   C_Timer.After(0.2, function()
     pending = false
-    local ok, err = pcall(AHC.OnDeals, AHC.Judge(AHC_DATA, AHC.Visit.house, AHC.Visit, time()))
+    local ok, err = pcall(function()
+      AHC.LastDeals = AHC.Judge(AHC_DATA, AHC.Visit.house, AHC.Visit, time())
+      AHC.OnDeals(AHC.LastDeals, AHC.VisitInfo())
+    end)
     if not ok and print then print("AHC: " .. tostring(err)) end
   end)
 end
@@ -84,6 +99,7 @@ frame:SetScript("OnEvent", function(_, event, arg)
     newVisit(detect())
   elseif event == "AUCTION_HOUSE_CLOSED" then
     override = nil
+    AHC.LastDeals = nil
     newVisit(nil)
   elseif not C_AuctionHouse then
     return
@@ -110,7 +126,21 @@ SlashCmdList.AHC = function(msg)
     AHC.Visit.house = AHC.DetectHouse(nil, nil, override)
     if print then print("AHC: deals judged for " .. h .. " until you close the auction house") end
     judgeSoon()
+  elseif ({[""] = true, status = true})[(msg or ""):lower():match("^%s*(.-)%s*$")] then
+    if print then print(AHC.Status()) end
   elseif print then
-    print("AHC: /ahc house horde|blackwater")
+    print("AHC: /ahc (status) | /ahc house horde|blackwater")
   end
+end
+
+-- AHC.Status: one line on what the addon knows and has read, for /ahc.
+function AHC.Status()
+  if type(AHC_DATA) ~= "table" then return "AHC: no data file (Data.lua)" end
+  local names = {[113] = "Horde", [116] = "Blackwater"}
+  local h = AHC.Visit.house
+  local limits = 0
+  for _ in pairs(AHC_DATA.deals or {}) do limits = limits + 1 end
+  local age = AHC_DATA.generated and math.floor((time() - AHC_DATA.generated) / 60) or -1
+  return ("AHC: %s, data %d min old, limits for %d items; read %d items, %d bargains"):format(
+    h and names[h] or "house unknown", age, limits, AHC.VisitInfo().read, #(AHC.LastDeals or {}))
 end

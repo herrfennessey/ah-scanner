@@ -64,9 +64,12 @@ local function header()
   return age and ("AHC deals - %s, data %d min old"):format(where, age) or ("AHC deals - " .. where)
 end
 
--- AHC.ShowDeals shows the first ten deals, or hides the window when there are none.
-function AHC.ShowDeals(rows)
-  if not rows or #rows == 0 then
+-- AHC.ShowDeals shows the first ten deals. With none it says how many items were read
+-- (info.read), so a scan never ends in silence; nothing read hides the window.
+function AHC.ShowDeals(rows, info)
+  rows = rows or {}
+  local read = info and info.read or 0
+  if #rows == 0 and read == 0 then
     F:Hide()
     return
   end
@@ -76,6 +79,10 @@ function AHC.ShowDeals(rows)
     if r then
       b.name, b.id = r.name, r.id
       b.text:SetText(AHC.DealLine(r))
+      b:Show()
+    elseif i == 1 then
+      b.name, b.id = nil, nil
+      b.text:SetText(("No bargains among %d items read"):format(read))
       b:Show()
     else
       b.name, b.id = nil, nil

@@ -2,10 +2,11 @@
 -- lua addon/AHC/test/scan_test.lua (from the repo root).
 local dir = arg[0]:match("^(.*)/test/[^/]+$") or "addon/AHC"
 local failures = 0
+local out = print
 local function eq(name, got, want)
   if got ~= want then
     failures = failures + 1
-    print(("FAIL %s: got %s, want %s"):format(name, tostring(got), tostring(want)))
+    out(("FAIL %s: got %s, want %s"):format(name, tostring(got), tostring(want)))
   end
 end
 
@@ -62,10 +63,12 @@ AHC_DATA = {v = 2, generated = now, start = now, cut = {[113] = 0.05}, items = {
 dofile(dir .. "/Deals.lua")
 local ok, err = pcall(dofile, dir .. "/Scan.lua")
 eq("loads on the modern client", ok, true)
-if not ok then print(err) end
+if not ok then out(err) end
 
-local got, calls = nil, 0
-AHC.OnDeals = function(r) got, calls = r, calls + 1 end
+local got, calls, info = nil, 0, nil
+AHC.OnDeals = function(r, i) got, calls, info = r, calls + 1, i end
+local printed = {}
+print = function(s) printed[#printed + 1] = s end
 
 -- House detection.
 eq("Horde auctioneer", AHC.DetectHouse("Horde", "Orgrimmar"), 113)
@@ -87,6 +90,11 @@ eq("judged once", calls, 1)
 eq("one lead", got and #got, 1)
 eq("lead", got and got[1] and got[1].lead, true)
 eq("browse added kept", AHC.Visit.browse[8] and AHC.Visit.browse[8].min, 1)
+eq("items read", info and info.read, 2)
+
+-- /ahc alone: a status line.
+SlashCmdList.AHC("")
+eq("status", printed[#printed], "AHC: Horde, data 0 min old, limits for 2 items; read 2 items, 1 bargains")
 
 -- Opening the item: every listing, an exact deal.
 commodity[7] = {{unitPrice = 500, quantity = 30}, {unitPrice = 900, quantity = 10}, {unitPrice = 1200, quantity = 99}}
@@ -124,6 +132,15 @@ runAll()
 eq("gear deal", got and got[1] and got[1].id, 9)
 eq("gear units, bid-only skipped", got and got[1] and got[1].units, 1)
 
+-- A failure while judging is printed, not lost (the game hides Lua errors by default).
+local judge = AHC.Judge
+AHC.Judge = function() error("boom") end
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+local ok2 = pcall(runAll)
+eq("judging failure caught", ok2, true)
+eq("judging failure printed", printed[#printed] and printed[#printed]:find("boom") ~= nil, true)
+AHC.Judge = judge
+
 -- /ahc house overrides; closing clears the visit and the override.
 faction, subzone = nil, "Gadgetzan"
 fire("AUCTION_HOUSE_SHOW")
@@ -136,6 +153,6 @@ fire("AUCTION_HOUSE_SHOW")
 eq("override cleared on close", AHC.Visit.house, nil)
 
 if failures > 0 then
-  print(failures .. " failed"); os.exit(1)
+  out(failures .. " failed"); os.exit(1)
 end
-print("ok")
+out("ok")

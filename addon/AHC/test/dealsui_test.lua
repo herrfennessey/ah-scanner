@@ -88,6 +88,15 @@ eq("horde header", F.title:GetText(), "AHC deals - Horde, data 35 min old")
 AHC.ShowDeals({})
 eq("no deals hides", F:IsShown(), false)
 
+-- Items read but no bargain among them: the window says so instead of staying shut.
+AHC.ShowDeals({}, {read = 1234})
+eq("nothing found shown", F:IsShown(), true)
+eq("nothing found line", F.rows[1].text:GetText(), "No bargains among 1234 items read")
+eq("nothing found not clickable", F.rows[1].id, nil)
+eq("nothing found one line", F.rows[2]:IsShown(), false)
+AHC.ShowDeals({}, {read = 0})
+eq("nothing read hides", F:IsShown(), false)
+
 -- Clicking a row searches the item: without Auctionator, the AH's own item search (every listing).
 AHC.ShowDeals({rows[1]})
 F.rows[1].scripts.OnClick(F.rows[1])
