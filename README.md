@@ -349,7 +349,11 @@ Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
 
 ### Live deals at the auction house
 
-At the auction house a small window lists what's worth flipping right now, most profit first.
+At the auction house an **AHC** tab, after Auctionator's, lists what's worth flipping right now,
+most profit first: item, quantity, price, the most to pay, where and how to resell, and the profit.
+The tab's label counts the bargains (`AHC (5)`), the list keeps while you use other tabs, and
+clicking a row searches the item. Without Auctionator (whose LibAHTab adds the tab) a small window
+shows the first ten instead.
 Forever has the modern auction house without a full listing scan, so it comes in two steps:
 
 - **Browse** (Auctionator's full scan, a shopping list, any search) shows each item's cheapest
@@ -369,7 +373,7 @@ Nothing is bought for you.
   listings near the resale that the NUC didn't count shrink the cap, and a cheaper one lowers the
   resale.
 - **Which house.** A Horde auctioneer means Horde; a factionless one in Booty Bay means Blackwater.
-  Anywhere else the window says the house is unknown: `/ahc house horde|blackwater` sets it until
+  Anywhere else the tab says the house is unknown: `/ahc house horde|blackwater` sets it until
   you close the auction house.
 - The **AHC Watch** Auctionator shopping list, rebuilt at login, holds the items with limits.
 - Results pile up over a visit and reset when the auction house closes. No window when the file

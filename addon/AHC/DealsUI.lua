@@ -1,6 +1,7 @@
--- AHC deals window: the deals from the last read of the auction house, most profit first. Clicking
--- a row searches that item so you can buy it. Also keeps an "AHC Watch" Auctionator shopping list of
--- the items the NUC has limits for, to search between full scans.
+-- AHC deals: the deals from this visit's reads of the auction house, most profit first, in an "AHC"
+-- auction house tab after Auctionator's (through its LibAHTab), or a small window without it.
+-- Clicking a row searches that item so you can buy it. Also keeps an "AHC Watch" Auctionator
+-- shopping list of the items the NUC has limits for, to search between full scans.
 AHC = AHC or {}
 
 local CALLER = "AHC"
@@ -64,10 +65,19 @@ local function header()
   return age and ("AHC deals - %s, data %d min old"):format(where, age) or ("AHC deals - " .. where)
 end
 
--- AHC.ShowDeals shows the first ten deals. With none it says how many items were read
--- (info.read), so a scan never ends in silence; nothing read hides the window.
+local shown = {rows = {}, info = {read = 0}} -- the last deals, kept for the tab across tab switches
+local renderTab                               -- set once the tab exists
+
+-- AHC.ShowDeals shows the deals in the tab, or without it the first ten in the window. With none it
+-- says how many items were read (info.read), so a scan never ends in silence.
 function AHC.ShowDeals(rows, info)
   rows = rows or {}
+  shown = {rows = rows, info = info or {read = 0}}
+  if renderTab then
+    F:Hide()
+    renderTab()
+    return
+  end
   local read = info and info.read or 0
   if #rows == 0 and read == 0 then
     F:Hide()
@@ -117,12 +127,208 @@ local function makeWatchList()
   api.CreateShoppingList(CALLER, "AHC Watch", strs)
 end
 
+-- The tab ------------------------------------------------------------------------------------
+
+local TAB_ID = "AHC"
+local ROW_H = 20
+-- Columns from the right; the item name takes what's left.
+local COLS = {
+  {key = "profit", title = "Profit", width = 110},
+  {key = "resell", title = "Resell", width = 190},
+  {key = "limit", title = "Buy up to", width = 100},
+  {key = "price", title = "Price", width = 100},
+  {key = "qty", title = "Quantity", width = 80},
+}
+
+-- AHC.Coins: gold with coin icons where the game draws them, else as text.
+function AHC.Coins(v)
+  if GetMoneyString then return GetMoneyString(v, true) end
+  return AHC.Money(v)
+end
+
+-- AHC.DealCells: the text of each column for one deal.
+function AHC.DealCells(r)
+  local play = (r.play or ""):gsub("_", " ")
+  local resell = ("%s on %s"):format(AHC.Coins(r.sell), HOUSES[r.sellHouse] or tostring(r.sellHouse))
+  if play ~= "" then resell = resell .. ", " .. play end
+  return {
+    item = r.name or ("#" .. tostring(r.id)),
+    qty = r.lead and "open item" or tostring(r.units),
+    price = AHC.Coins(r.price),
+    limit = AHC.Coins(r.limit),
+    resell = resell,
+    profit = (r.lead and "up to +" or "+") .. AHC.Coins(r.profit),
+  }
+end
+
+-- columns lays out one row (or the header) of column texts on a frame, once.
+local function columns(f, font)
+  if f.cells then return f.cells end
+  local c, right = {}, nil
+  for _, col in ipairs(COLS) do
+    local fs = f:CreateFontString(nil, "OVERLAY", font)
+    fs:SetJustifyH("RIGHT")
+    fs:SetWidth(col.width)
+    if right then
+      fs:SetPoint("RIGHT", right, "LEFT", -8, 0)
+    else
+      fs:SetPoint("RIGHT", f, "RIGHT", -6, 0)
+    end
+    c[col.key], right = fs, fs
+  end
+  local item = f:CreateFontString(nil, "OVERLAY", font)
+  item:SetJustifyH("LEFT")
+  item:SetPoint("LEFT", f, "LEFT", 26, 0)
+  item:SetPoint("RIGHT", right, "LEFT", -8, 0)
+  item:SetWordWrap(false)
+  c.item = item
+  f.cells = c
+  return c
+end
+
+local function qualityName(id, name)
+  local q = GetItemInfo and select(3, GetItemInfo(id))
+  local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+  return c and c.hex and (c.hex .. name .. "|r") or name
+end
+
+local function initRow(b, r)
+  local c = columns(b, "GameFontHighlight")
+  if not b.icon then
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(16, 16)
+    b.icon:SetPoint("LEFT", b, "LEFT", 4, 0)
+    b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    b:SetScript("OnClick", function(self) if self.deal then AHC.SearchItem(self.deal.name, self.deal.id) end end)
+    b:SetScript("OnEnter", function(self)
+      if self.deal and GameTooltip then
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetItemByID(self.deal.id)
+        GameTooltip:Show()
+      end
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  end
+  b.deal = r
+  local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(r.id)
+  b.icon:SetTexture(icon)
+  local texts = AHC.DealCells(r)
+  for k, fs in pairs(c) do
+    fs:SetText(k == "item" and qualityName(r.id, texts.item) or texts[k])
+  end
+  -- A lead is only the cheapest price: dimmed until the item is opened.
+  b:SetAlpha(r.lead and 0.7 or 1)
+end
+
+local function statusText()
+  local h = AHC.Visit and AHC.Visit.house
+  local where = h and (HOUSES[h] or tostring(h)) or "house unknown (/ahc house horde|blackwater)"
+  local age = AHC_DATA and AHC_DATA.generated and math.floor((time() - AHC_DATA.generated) / 60)
+  local parts = {where}
+  if age then parts[#parts + 1] = ("data %d min old"):format(age) end
+  parts[#parts + 1] = ("%d items read"):format(shown.info.read or 0)
+  parts[#parts + 1] = ("%d bargains"):format(#shown.rows)
+  return table.concat(parts, ", ")
+end
+
+local function emptyText()
+  if #shown.rows > 0 then return nil end
+  if (shown.info.read or 0) == 0 then return "Run Auctionator's full scan, or search, to find bargains" end
+  return ("No bargains among %d items read"):format(shown.info.read)
+end
+
+local function buildTab(lib)
+  local T = CreateFrame("Frame", "AHCDealsTab", AuctionHouseFrame)
+  T:SetPoint("TOP")
+  T:SetPoint("LEFT", 4, 0)
+  T:SetPoint("BOTTOMRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -4, 27)
+
+  T.status = T:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  T.status:SetPoint("TOPLEFT", T, "TOPLEFT", 16, -36)
+
+  local ok, inset = pcall(CreateFrame, "Frame", nil, T, "InsetFrameTemplate")
+  if not ok then inset = CreateFrame("Frame", nil, T) end
+  inset:SetPoint("TOPLEFT", T, "TOPLEFT", 4, -84)
+  inset:SetPoint("BOTTOMRIGHT", T, "BOTTOMRIGHT", -4, 2)
+  T.inset = inset
+
+  T.box = CreateFrame("Frame", nil, inset, "WowScrollBoxList")
+  T.box:SetPoint("TOPLEFT", inset, "TOPLEFT", 4, -4)
+  T.box:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -24, 4)
+  T.bar = CreateFrame("EventFrame", nil, inset, "WowTrimScrollBar")
+  T.bar:SetPoint("TOPLEFT", T.box, "TOPRIGHT", 4, 0)
+  T.bar:SetPoint("BOTTOMLEFT", T.box, "BOTTOMRIGHT", 4, 0)
+  local view = CreateScrollBoxListLinearView(0, 0, 0, 0)
+  view:SetElementExtent(ROW_H)
+  view:SetElementInitializer("Button", initRow)
+  ScrollUtil.InitScrollBoxListWithScrollBar(T.box, T.bar, view)
+
+  local header = CreateFrame("Frame", nil, T)
+  header:SetHeight(18)
+  header:SetPoint("BOTTOMLEFT", inset, "TOPLEFT", 4, 2)
+  header:SetPoint("BOTTOMRIGHT", T.box, "TOPRIGHT", 0, 6)
+  local hc = columns(header, "GameFontNormalSmall")
+  hc.item:SetText("Item")
+  for _, col in ipairs(COLS) do hc[col.key]:SetText(col.title) end
+
+  T.empty = inset:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+  T.empty:SetPoint("CENTER", inset, "CENTER")
+
+  local button
+  renderTab = function()
+    T.status:SetText(statusText())
+    T.box:SetDataProvider(CreateDataProvider(shown.rows), true)
+    local e = emptyText()
+    T.empty:SetText(e or "")
+    if e then T.empty:Show() else T.empty:Hide() end
+    if button then
+      button:SetText(#shown.rows > 0 and ("AHC (%d)"):format(#shown.rows) or "AHC")
+      if PanelTemplates_TabResize then PanelTemplates_TabResize(button, 20, nil, 70) end
+    end
+  end
+  T:SetScript("OnShow", renderTab)
+  lib:CreateTab(TAB_ID, T, "AHC", "AHC Deals")
+  button = lib:GetButton(TAB_ID)
+  AHC.Tab = T
+  renderTab()
+end
+
+-- makeTab adds the tab once the auction house is up and, with Auctionator, after its tabs (it makes
+-- them as the auction house shows, sometimes a frame later). true: done or never possible.
+local function makeTab()
+  if AHC.Tab then return true end
+  local lib = LibStub and LibStub("LibAHTab-1-0", true)
+  if not lib then return true end -- no Auctionator: the window it is
+  if not AuctionHouseFrame then return false end
+  if Auctionator and not AuctionatorAHTabsContainer then return false end
+  if lib:DoesIDExist(TAB_ID) then return true end
+  buildTab(lib)
+  return true
+end
+
+local tries = 0
+local function tryTab()
+  local ok, done = pcall(makeTab)
+  if not ok then
+    if print then print("AHC: tab: " .. tostring(done)) end
+  elseif not done and tries < 50 then
+    tries = tries + 1
+    C_Timer.After(0.1, tryTab)
+  end
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("AUCTION_HOUSE_SHOW")
 events:RegisterEvent("AUCTION_HOUSE_CLOSED")
 events:SetScript("OnEvent", function(_, event)
   if event == "AUCTION_HOUSE_CLOSED" then
     F:Hide()
+    shown = {rows = {}, info = {read = 0}}
+    if renderTab then renderTab() end
+  elseif event == "AUCTION_HOUSE_SHOW" then
+    tries = 0
+    tryTab()
   elseif event == "PLAYER_LOGIN" then
     pcall(makeWatchList)
   end
