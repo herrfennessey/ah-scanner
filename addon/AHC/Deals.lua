@@ -96,15 +96,11 @@ function AHC.Judge(data, house, visit, now)
     local d = data.deals[id]
     local lim = d and d.b and d.b[house]
     if lim and exact[id] == nil and b.min and b.min > 0 and b.min <= lim.u and (b.qty or 0) > 0 then
-      -- Resold here: never above the cheapest live listing, which the browse shows.
-      local sell, net = lim.s, lim.e
-      if lim.h == house and b.min - 1 < sell then
-        sell = b.min - 1
-        net = lim.e - math.floor((lim.s - sell) * (1 - (data.cut and data.cut[house] or 0)) + 0.5)
-      end
-      local profit = math.min(lim.n, b.qty) * (net - b.min)
-      if b.min < net and profit >= floor then
-        rows[#rows + 1] = {id = id, name = d.nm, lead = true, price = b.min, limit = lim.u, sell = sell,
+      -- The NUC's resale stands: the cheapest live listing is usually the bargain itself, and the
+      -- rest of the ladder shows once the item is opened.
+      local profit = math.min(lim.n, b.qty) * (lim.e - b.min)
+      if profit >= floor then
+        rows[#rows + 1] = {id = id, name = d.nm, lead = true, price = b.min, limit = lim.u, sell = lim.s,
           sellHouse = lim.h, play = lim.p, profit = profit}
       end
     end
