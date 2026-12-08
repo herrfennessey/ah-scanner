@@ -179,7 +179,7 @@ func TestDealKeepsHighestNetPerBuyHouse(t *testing.T) {
 // price wiped out the limit of a liquid item. Only supply near the resale competes.
 func TestDealCapCountsOnlySupplyNearThePrice(t *testing.T) {
 	st, now := dealTestStoreWall(t, 2000)
-	d, err := BuildAddonData(context.Background(), st, dealTestHouses, 0.2, 0.25, now, nil)
+	d, err := BuildAddonData(context.Background(), st, dealTestHouses, 0.2, 0.25, now, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

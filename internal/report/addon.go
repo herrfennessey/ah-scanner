@@ -57,7 +57,8 @@ type addonAcc struct {
 
 // LoadAddonStats computes AddonStats for every item on the tradable, tracked houses in a few
 // batched scans (no per-item queries: the per-item sell analysis is far too slow for thousands).
-func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, days int, ambiguousWeight float64, now time.Time) ([]AddonStats, error) {
+// closures keeps the closed auctions between calls (nil reads them all each time).
+func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, days int, ambiguousWeight float64, now time.Time, closures *StatsCache) ([]AddonStats, error) {
 	since := now.AddDate(0, 0, -days).Unix()
 	sellPrice := map[int64]int64{}
 	rows, err := st.DB.QueryContext(ctx, `SELECT id, COALESCE(sell_price,0) FROM item`)
@@ -110,21 +111,11 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 		}
 		srows.Close()
 
-		irows, err := st.DB.QueryContext(ctx, `SELECT s.kind, COALESCE(NULLIF(s.last_modified,0), s.fetched_at), i.item_id, i.variant,
-			COALESCE(i.min_unit,0), COALESCE(i.listed_qty,0)
-			FROM snapshot s JOIN item_snapshot i ON i.snapshot_id=s.id
-			WHERE s.house_id=? AND s.fetched_at>=?`, h.ID, since)
-		if err != nil {
-			return nil, err
+		cache := closures
+		if cache == nil {
+			cache = NewStatsCache()
 		}
-		for irows.Next() {
-			var kind string
-			var t, min, listed int64
-			var k Key
-			if err := irows.Scan(&kind, &t, &k.Item, &k.Variant, &min, &listed); err != nil {
-				irows.Close()
-				return nil, err
-			}
+		err = cache.eachScan(ctx, st.DB, h.ID, since, func(kind string, t int64, k Key, min, listed int64) {
 			a := get(k)
 			a.rows++
 			b := addonBlock(t)
@@ -135,45 +126,52 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 			if t >= a.lastT {
 				a.lastT, a.lastKind, a.lastMin, a.lastListed = t, kind, min, listed
 			}
-		}
-		irows.Close()
-		if err := irows.Err(); err != nil {
+		})
+		if err != nil {
 			return nil, err
 		}
 
-		erows, err := st.DB.QueryContext(ctx, `SELECT item_id, variant, ts, 0, outcome, units FROM sale_event WHERE house_id=? AND ts>=?
-			UNION ALL
-			SELECT item_id, variant, closed_at, first_seen, outcome, qty_last FROM auction WHERE house_id=? AND closed_at>=?`,
-			h.ID, since, h.ID, since)
+		// Partial buys (few) are read each time; closed auctions (many) through the cache.
+		erows, err := st.DB.QueryContext(ctx, `SELECT item_id, variant, ts, outcome, units FROM sale_event WHERE house_id=? AND ts>=?`, h.ID, since)
 		if err != nil {
 			return nil, err
 		}
 		for erows.Next() {
 			var k Key
-			var t, first, units int64
+			var t, units int64
 			var outcome string
-			if err := erows.Scan(&k.Item, &k.Variant, &t, &first, &outcome, &units); err != nil {
+			if err := erows.Scan(&k.Item, &k.Variant, &t, &outcome, &units); err != nil {
 				erows.Close()
 				return nil, err
 			}
-			a := acc[k]
-			if a == nil {
-				continue // never snapshotted in the window: nothing to price it by
-			}
-			b := addonBlock(t)
-			switch {
-			case tracker.Certain(outcome):
-				a.soldLo[b] += units
-				a.events++
-				if first > 0 && t > first {
-					a.sellSecs = append(a.sellSecs, t-first)
+			if a := acc[k]; a != nil { // never snapshotted in the window: nothing to price it by
+				b := addonBlock(t)
+				switch {
+				case tracker.Certain(outcome):
+					a.soldLo[b] += units
+					a.events++
+				case tracker.Ambiguous(outcome):
+					a.amb[b] += units
 				}
-			case tracker.Ambiguous(outcome):
-				a.amb[b] += units
 			}
 		}
 		erows.Close()
 		if err := erows.Err(); err != nil {
+			return nil, err
+		}
+		err = cache.each(ctx, st.DB, h.ID, since, func(k Key, t int64, r closureRec) {
+			if a := acc[k]; a != nil {
+				b := addonBlock(t)
+				a.soldLo[b] += int64(r.soldLo)
+				a.amb[b] += int64(r.amb)
+				a.events += int(r.events)
+			}
+		}, func(k Key, s int64) {
+			if a := acc[k]; a != nil {
+				a.sellSecs = append(a.sellSecs, s)
+			}
+		})
+		if err != nil {
 			return nil, err
 		}
 
@@ -395,8 +393,9 @@ const addonDays = 14
 
 // BuildAddonData computes the addon file's data from the database as of now.
 // deals: the deal inputs (BuildDealInputs) when the caller already has them, else nil to build them.
-func BuildAddonData(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate, ambiguousWeight float64, now time.Time, deals *FlipInputs) (*AddonData, error) {
-	stats, err := LoadAddonStats(ctx, st, houses, addonDays, ambiguousWeight, now)
+// closures: kept between calls by the collector (nil reads them all).
+func BuildAddonData(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate, ambiguousWeight float64, now time.Time, deals *FlipInputs, closures *StatsCache) (*AddonData, error) {
+	stats, err := LoadAddonStats(ctx, st, houses, addonDays, ambiguousWeight, now, closures)
 	if err != nil {
 		return nil, err
 	}
@@ -434,7 +433,7 @@ func RebuildAddonCache(ctx context.Context, st *store.Store, depositRate, ambigu
 	if !last.Valid {
 		return nil, fmt.Errorf("no snapshots")
 	}
-	d, err := BuildAddonData(ctx, st, houses, depositRate, ambiguousWeight, time.Unix(last.Int64, 0), nil)
+	d, err := BuildAddonData(ctx, st, houses, depositRate, ambiguousWeight, time.Unix(last.Int64, 0), nil, nil)
 	if err != nil {
 		return nil, err
 	}

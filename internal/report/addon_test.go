@@ -42,7 +42,7 @@ func TestAddonStatsBucketsByBerlinBlock(t *testing.T) {
 		}
 		lastPrice = price
 	}
-	stats, err := LoadAddonStats(ctx, st, []FlipHouse{{ID: 113, Faction: "horde", Cut: 0.05, Tracked: true}}, 14, 0.25, now)
+	stats, err := LoadAddonStats(ctx, st, []FlipHouse{{ID: 113, Faction: "horde", Cut: 0.05, Tracked: true}}, 14, 0.25, now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestAddonStatsCountsOnlySales(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stats, err := LoadAddonStats(ctx, st, []FlipHouse{{ID: 113, Cut: 0.05, Tracked: true}}, 14, 0.25, now)
+	stats, err := LoadAddonStats(ctx, st, []FlipHouse{{ID: 113, Cut: 0.05, Tracked: true}}, 14, 0.25, now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestAddonLuaDeals(t *testing.T) {
 
 func TestBuildAddonDataIncludesDeals(t *testing.T) {
 	st, now := dealTestStore(t)
-	d, err := BuildAddonData(context.Background(), st, dealTestHouses, 0.2, 0.25, now, nil)
+	d, err := BuildAddonData(context.Background(), st, dealTestHouses, 0.2, 0.25, now, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

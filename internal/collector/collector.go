@@ -19,6 +19,7 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/blizzard"
 	"github.com/herrfennessey/ah-scanner/internal/config"
 	"github.com/herrfennessey/ah-scanner/internal/listing"
+	"github.com/herrfennessey/ah-scanner/internal/report"
 	"github.com/herrfennessey/ah-scanner/internal/rollup"
 	"github.com/herrfennessey/ah-scanner/internal/store"
 	"github.com/herrfennessey/ah-scanner/internal/supply"
@@ -41,6 +42,8 @@ type Collector struct {
 	Log    *slog.Logger
 	Houses []House
 	Status *Status
+
+	stats *report.StatsCache // what the addon's stats read, kept between refreshes
 }
 
 var kinds = []listing.Kind{listing.Gear, listing.Commodity}
@@ -455,6 +458,9 @@ func (c *Collector) pruneRaw() {
 
 // Nightly rolls up the last three days, applies retention and writes a compressed backup.
 func (c *Collector) Nightly(ctx context.Context, now time.Time) {
+	if c.stats != nil {
+		c.stats.Reset() // read the window afresh once a day, whatever changed in it
+	}
 	local := now.In(rollup.Berlin)
 	t := time.Now()
 	if n, err := rollup.Range(ctx, c.Store.DB, local.AddDate(0, 0, -2), local, rollup.Options{AmbiguousWeight: c.Cfg.AmbiguousWeight}); err != nil {
