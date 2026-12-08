@@ -227,7 +227,7 @@ local function statusText()
   local parts = {where}
   if age then parts[#parts + 1] = ("data %d min old"):format(age) end
   parts[#parts + 1] = ("%d items read"):format(shown.info.read or 0)
-  parts[#parts + 1] = ("%d bargains"):format(#shown.rows)
+  parts[#parts + 1] = #shown.rows == 1 and "1 bargain" or ("%d bargains"):format(#shown.rows)
   return table.concat(parts, ", ")
 end
 
@@ -244,7 +244,7 @@ local function buildTab(lib)
   T:SetPoint("BOTTOMRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -4, 27)
 
   T.status = T:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  T.status:SetPoint("TOPLEFT", T, "TOPLEFT", 16, -36)
+  T.status:SetPoint("TOPLEFT", T, "TOPLEFT", 70, -36) -- clear of the portrait in the corner
 
   local ok, inset = pcall(CreateFrame, "Frame", nil, T, "InsetFrameTemplate")
   if not ok then inset = CreateFrame("Frame", nil, T) end

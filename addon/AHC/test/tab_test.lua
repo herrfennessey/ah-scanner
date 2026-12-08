@@ -143,6 +143,9 @@ T:Hide()
 T:Show()
 eq("kept", T.box.dp and #T.box.dp.rows, 2)
 
+AHC.ShowDeals({rows[1]}, {read = 7143})
+eq("one bargain", T.status.text, "Horde, data 12 min old, 7143 items read, 1 bargain")
+
 -- Nothing found, after items were read.
 AHC.ShowDeals({}, {read = 50})
 eq("none found", T.empty.text, "No bargains among 50 items read")
