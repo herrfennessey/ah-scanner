@@ -394,15 +394,18 @@ func (d *AddonData) Lua() []byte {
 const addonDays = 14
 
 // BuildAddonData computes the addon file's data from the database as of now.
-func BuildAddonData(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate, ambiguousWeight float64, now time.Time) (*AddonData, error) {
+// deals: the deal inputs (BuildDealInputs) when the caller already has them, else nil to build them.
+func BuildAddonData(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate, ambiguousWeight float64, now time.Time, deals *FlipInputs) (*AddonData, error) {
 	stats, err := LoadAddonStats(ctx, st, houses, addonDays, ambiguousWeight, now)
 	if err != nil {
 		return nil, err
 	}
 	d := PlanAddon(stats, houses, depositRate, DefaultAddonParams(), now)
-	in, err := BuildDealInputs(ctx, st, houses, depositRate, now)
-	if err != nil {
-		return nil, err
+	in := deals
+	if in == nil {
+		if in, err = BuildDealInputs(ctx, st, houses, depositRate, now); err != nil {
+			return nil, err
+		}
 	}
 	d.MinProfit = addonMinProfit
 	d.Deals = map[int64]AddonDeal{}
@@ -431,7 +434,7 @@ func RebuildAddonCache(ctx context.Context, st *store.Store, depositRate, ambigu
 	if !last.Valid {
 		return nil, fmt.Errorf("no snapshots")
 	}
-	d, err := BuildAddonData(ctx, st, houses, depositRate, ambiguousWeight, time.Unix(last.Int64, 0))
+	d, err := BuildAddonData(ctx, st, houses, depositRate, ambiguousWeight, time.Unix(last.Int64, 0), nil)
 	if err != nil {
 		return nil, err
 	}

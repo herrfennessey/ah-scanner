@@ -8,10 +8,15 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/report"
 )
 
-// RefreshAddon rebuilds the in-game addon's data file and stores it for the web server.
-func (c *Collector) RefreshAddon(ctx context.Context) error {
+// RefreshAddon rebuilds the in-game addon's data file and stores it for the web server. deals: the
+// deal inputs built for this refresh (nil builds them).
+func (c *Collector) RefreshAddon(ctx context.Context, deals *report.FlipInputs) error {
 	start := time.Now()
-	d, err := report.BuildAddonData(ctx, c.Store, c.FlipHouses(), c.Cfg.DepositRate, c.Cfg.AmbiguousWeight, start)
+	at := start
+	if deals != nil {
+		at = time.Unix(deals.ComputedAt, 0)
+	}
+	d, err := report.BuildAddonData(ctx, c.Store, c.FlipHouses(), c.Cfg.DepositRate, c.Cfg.AmbiguousWeight, at, deals)
 	if err != nil {
 		return fmt.Errorf("addon data: %w", err)
 	}

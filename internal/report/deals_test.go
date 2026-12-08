@@ -2,6 +2,7 @@ package report
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -178,7 +179,7 @@ func TestDealKeepsHighestNetPerBuyHouse(t *testing.T) {
 // price wiped out the limit of a liquid item. Only supply near the resale competes.
 func TestDealCapCountsOnlySupplyNearThePrice(t *testing.T) {
 	st, now := dealTestStoreWall(t, 2000)
-	d, err := BuildAddonData(context.Background(), st, dealTestHouses, 0.2, 0.25, now)
+	d, err := BuildAddonData(context.Background(), st, dealTestHouses, 0.2, 0.25, now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,5 +204,55 @@ func TestDealNeedsExpectedProfit(t *testing.T) {
 	}
 	if d := findDeal(dealsFor([]FlipItem{it}, horde), horde.ID); d != nil {
 		t.Fatalf("no limit when the lot is expected to lose: %+v", d)
+	}
+}
+
+// The collector builds the deal inputs once and takes the flip inputs from them: the same items,
+// books, evidence and house sell rates as BuildFlipInputs. Item 7 sells at its usual 1g (not a
+// flip); item 8 sells at 10s for a day, then 3 are dumped at 5s (a flip candidate).
+func TestFlipSubsetMatchesFlipInputs(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ahc.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	st.UpsertHouse(ctx, 113, "Horde Auction House", "horde")
+	st.SetItem(ctx, store.Item{ID: 7, Name: "Widget", SellPrice: 100})
+	st.SetItem(ctx, store.Item{ID: 8, Name: "Gadget", SellPrice: 100})
+	const scans = 30
+	t0 := time.Now().Add(-scans * time.Hour).Unix()
+	for i := 0; i < scans; i++ {
+		cur := []listing.Listing{
+			{AuctionID: 1, ItemID: 7, Quantity: int64(70 - 2*i), UnitPrice: 10000, TimeLeft: listing.VeryLong},
+			{AuctionID: 2, ItemID: 8, Quantity: int64(80 - 2*i), UnitPrice: 1000, TimeLeft: listing.VeryLong},
+		}
+		if i == scans-1 {
+			cur = append(cur, listing.Listing{AuctionID: 3, ItemID: 8, Quantity: 3, UnitPrice: 500, TimeLeft: listing.Long})
+		}
+		sn := store.Snapshot{HouseID: 113, Kind: listing.Commodity, FetchedAt: t0 + int64(i)*3600, SHA256: fmt.Sprint(i)}
+		if _, err := st.ApplySnapshot(ctx, sn, cur); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Unix(t0+(scans-1)*3600, 0)
+	if _, err := rollup.Range(ctx, st.DB, now.AddDate(0, 0, -2), now, rollup.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	want, err := BuildFlipInputs(ctx, st, dealTestHouses, 0.2, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := BuildDealInputs(ctx, st, dealTestHouses, 0.2, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all.Items) != 2 || len(want.Items) != 1 {
+		t.Fatalf("fixture: %d deal items, %d flip items", len(all.Items), len(want.Items))
+	}
+	wb, _ := json.Marshal(want)
+	gb, _ := json.Marshal(all.FlipSubset())
+	if string(wb) != string(gb) {
+		t.Fatalf("flip subset differs:\n got %s\nwant %s", gb, wb)
 	}
 }

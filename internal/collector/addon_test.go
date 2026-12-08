@@ -35,7 +35,7 @@ func TestRefreshAddonStoresLua(t *testing.T) {
 	}
 	c := &Collector{Cfg: config.Default(), Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Houses: []House{{ID: 113, Faction: "horde", Cut: 0.05}}}
-	if err := c.RefreshAddon(ctx); err != nil {
+	if err := c.RefreshAddon(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, b, err := st.LoadAddonCache(ctx)

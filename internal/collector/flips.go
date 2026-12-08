@@ -29,10 +29,13 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 	if _, err := rollup.Range(ctx, c.Store.DB, local, local, rollup.Options{AmbiguousWeight: c.Cfg.AmbiguousWeight}); err != nil {
 		return fmt.Errorf("rollup: %w", err)
 	}
-	in, err := report.BuildFlipInputs(ctx, c.Store, c.FlipHouses(), c.Cfg.DepositRate, time.Now())
+	// One pass over the evidence for every item with sales: the addon's deal limits use it all, the
+	// flips the items listed under their value (identical to BuildFlipInputs).
+	deals, err := report.BuildDealInputs(ctx, c.Store, c.FlipHouses(), c.Cfg.DepositRate, time.Now())
 	if err != nil {
 		return fmt.Errorf("flip inputs: %w", err)
 	}
+	in := deals.FlipSubset()
 	b, err := json.Marshal(in)
 	if err != nil {
 		return fmt.Errorf("flip inputs: %w", err)
@@ -57,7 +60,7 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 	}
 	c.Log.Info("flips refreshed", "items", len(in.Items), "bytes", len(b), "took", time.Since(start).Round(time.Millisecond))
 	// The addon file is a side product: a failure is logged so it never holds up the Supply page.
-	if err := c.RefreshAddon(ctx); err != nil {
+	if err := c.RefreshAddon(ctx, deals); err != nil {
 		c.Log.Error("addon refresh", "err", err)
 	}
 	return c.RefreshSupply(ctx)

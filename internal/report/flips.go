@@ -321,15 +321,8 @@ func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 		if !evidence {
 			continue
 		}
-		if all {
+		if all || flipCandidate(m, houses, best) {
 			keep = append(keep, k)
-			continue
-		}
-		for _, h := range houses {
-			if s := m[h.Faction]; !h.ViewOnly && s != nil && s.Min > 0 && float64(s.Min) <= 0.85*float64(best) {
-				keep = append(keep, k)
-				break
-			}
 		}
 	}
 	want := map[key]bool{}
@@ -418,6 +411,49 @@ func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 			Deposit: int64(math.Round(float64(sellPrice[k.Item]) * depositRate)), Houses: stats[k]})
 	}
 	return in, nil
+}
+
+// flipCandidate: some tradeable house lists the item at least 15% under the most it could fetch
+// (best: the highest market value or lowest price over the houses).
+func flipCandidate(m map[string]*FlipStat, houses []FlipHouse, best int64) bool {
+	for _, h := range houses {
+		if s := m[h.Faction]; !h.ViewOnly && s != nil && s.Min > 0 && float64(s.Min) <= 0.85*float64(best) {
+			return true
+		}
+	}
+	return false
+}
+
+// FlipSubset takes the flip inputs out of deal inputs (BuildDealInputs): the items that are flip
+// candidates, with the house sell rates summed over them alone, exactly as BuildFlipInputs builds
+// them. The collector builds the deal inputs once and saves this as the flip cache.
+func (in *FlipInputs) FlipSubset() *FlipInputs {
+	out := &FlipInputs{ComputedAt: in.ComputedAt, SpanDays: in.SpanDays, Houses: in.Houses, Front: map[string]*FrontStat{}}
+	for _, it := range in.Items {
+		best := int64(0)
+		for _, s := range it.Houses {
+			best = max(best, s.Fair, s.Min)
+		}
+		if flipCandidate(it.Houses, in.Houses, best) {
+			out.Items = append(out.Items, it)
+		}
+	}
+	if len(out.Items) == 0 {
+		return out
+	}
+	for _, h := range in.Houses {
+		if !h.Tracked {
+			continue
+		}
+		f := &FrontStat{}
+		for _, it := range out.Items {
+			if s := it.Houses[h.Faction]; s != nil && s.Front != nil {
+				f.add(s.Front)
+			}
+		}
+		out.Front[h.Faction] = f
+	}
+	return out
 }
 
 // bookRows reads the open listings of a house by item and price, cheapest first. In the past

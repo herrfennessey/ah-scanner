@@ -278,7 +278,7 @@ func TestAddonLuaDeals(t *testing.T) {
 
 func TestBuildAddonDataIncludesDeals(t *testing.T) {
 	st, now := dealTestStore(t)
-	d, err := BuildAddonData(context.Background(), st, dealTestHouses, 0.2, 0.25, now)
+	d, err := BuildAddonData(context.Background(), st, dealTestHouses, 0.2, 0.25, now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
