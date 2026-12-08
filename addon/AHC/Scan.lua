@@ -6,11 +6,26 @@ AHC = AHC or {}
 AHC.OnDeals = AHC.OnDeals or function() end
 
 local override -- "horde" | "blackwater" from /ahc house, until the AH closes
+local KEEP = 3600 -- reads are kept this long, per house, across closing the auction house
+
+-- Each house's reads (browse and exact, each item stamped with when it was read) outlive the visit,
+-- so closing the auction house by accident doesn't lose a scan. AHC.Visit is the current house's.
+local visits = {}
 
 local function newVisit(house)
-  AHC.Visit = {house = house, exact = {}, browse = {}}
+  AHC.Visit = house and visits[house] or {house = house, exact = {}, browse = {}}
+  if house then visits[house] = AHC.Visit end
 end
 newVisit(nil)
+
+-- prune drops reads older than KEEP.
+local function prune(v, now)
+  for _, t in ipairs({v.browse, v.exact}) do
+    for id, r in pairs(t) do
+      if (r.at or 0) < now - KEEP then t[id] = nil end
+    end
+  end
+end
 
 -- AHC.DetectHouse: the faction's own auctioneer says "Horde"; Blackwater's (Booty Bay) says nothing.
 function AHC.DetectHouse(faction, subzone, ov)
@@ -20,15 +35,17 @@ function AHC.DetectHouse(faction, subzone, ov)
   return nil
 end
 
--- AHC.VisitInfo: how much of the auction house this visit has read (items browsed or opened).
+-- AHC.VisitInfo: how much of the auction house has been read at this house (items browsed or
+-- opened), and when the newest read was.
 function AHC.VisitInfo()
-  local seen, n = {}, 0
+  local seen, n, newest = {}, 0, nil
   for _, t in ipairs({AHC.Visit.browse, AHC.Visit.exact}) do
-    for id in pairs(t) do
+    for id, r in pairs(t) do
       if not seen[id] then seen[id], n = true, n + 1 end
+      if r.at and (newest == nil or r.at > newest) then newest = r.at end
     end
   end
-  return {read = n}
+  return {read = n, newest = newest}
 end
 
 -- Judge once after a burst of events (a browse arrives in many batches). The game hides Lua errors
@@ -40,6 +57,7 @@ local function judgeSoon()
   C_Timer.After(0.2, function()
     pending = false
     local ok, err = pcall(function()
+      prune(AHC.Visit, time())
       AHC.LastDeals = AHC.Judge(AHC_DATA, AHC.Visit.house, AHC.Visit, time())
       AHC.OnDeals(AHC.LastDeals, AHC.VisitInfo())
     end)
@@ -54,7 +72,7 @@ local function addBrowse(results)
       -- Newer news about the item than an earlier search: the browse stands until it's searched again.
       AHC.Visit.exact[id] = nil
       if (r.totalQuantity or 0) > 0 and (r.minPrice or 0) > 0 then
-        AHC.Visit.browse[id] = {min = r.minPrice, qty = r.totalQuantity}
+        AHC.Visit.browse[id] = {min = r.minPrice, qty = r.totalQuantity, at = time()}
       else
         AHC.Visit.browse[id] = nil
       end
@@ -68,6 +86,7 @@ local function readCommodity(id)
     local r = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
     if r then ls[#ls + 1] = {unit = r.unitPrice or 0, count = r.quantity or 0} end
   end
+  ls.at = time()
   AHC.Visit.exact[id] = ls
 end
 
@@ -80,6 +99,7 @@ local function readItem(key)
     local q, buyout = r and r.quantity or 0, r and r.buyoutAmount or 0
     if q > 0 then ls[#ls + 1] = {unit = buyout > 0 and buyout / q or 0, count = q} end
   end
+  ls.at = time()
   AHC.Visit.exact[id] = ls
 end
 
@@ -97,6 +117,7 @@ end
 frame:SetScript("OnEvent", function(_, event, arg)
   if event == "AUCTION_HOUSE_SHOW" then
     newVisit(detect())
+    judgeSoon() -- show what's kept from earlier visits
   elseif event == "AUCTION_HOUSE_CLOSED" then
     override = nil
     AHC.LastDeals = nil
@@ -123,7 +144,20 @@ SlashCmdList.AHC = function(msg)
   local h = (msg or ""):lower():match("^%s*house%s+(%a+)")
   if h == "horde" or h == "blackwater" then
     override = h
-    AHC.Visit.house = AHC.DetectHouse(nil, nil, override)
+    -- What was read so far belongs to this house: it joins the house's kept reads (newer wins).
+    local cur, house = AHC.Visit, AHC.DetectHouse(nil, nil, override)
+    newVisit(house)
+    if cur ~= AHC.Visit then
+      for _, k in ipairs({"browse", "exact"}) do
+        for id, r in pairs(cur[k]) do
+          local old = AHC.Visit.browse[id] or AHC.Visit.exact[id]
+          if not old or (r.at or 0) >= (old.at or 0) then
+            AHC.Visit.browse[id], AHC.Visit.exact[id] = nil, nil
+            AHC.Visit[k][id] = r
+          end
+        end
+      end
+    end
     if print then print("AHC: deals judged for " .. h .. " until you close the auction house") end
     judgeSoon()
   elseif ({[""] = true, status = true})[(msg or ""):lower():match("^%s*(.-)%s*$")] then

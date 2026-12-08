@@ -51,9 +51,10 @@ local faction, subzone = "Horde", "Undercity"
 UnitFactionGroup = function() return faction end
 GetSubZoneText = function() return subzone end
 SlashCmdList = {}
-time = os.time
+local clock = os.time()
+time = function() return clock end
 
-local now = os.time()
+local now = clock
 AHC_DATA = {v = 2, generated = now, start = now, cut = {[113] = 0.05}, items = {}, minprofit = 0,
   deals = {
     [7] = {nm = "Widget", b = {[113] = {u = 1000, n = 1000, s = 1500, h = 116, e = 1400, c = 0, p = "hold"}}},
@@ -131,6 +132,38 @@ fire("ITEM_SEARCH_RESULTS_UPDATED", {itemID = 9})
 runAll()
 eq("gear deal", got and got[1] and got[1].id, 9)
 eq("gear units, bid-only skipped", got and got[1] and got[1].units, 1)
+
+-- Closing keeps the house's reads for an hour: reopening shows them again, with their age.
+fire("AUCTION_HOUSE_CLOSED")
+eq("closed: nothing current", next(AHC.Visit.exact), nil)
+got, info = nil, nil
+clock = clock + 600
+fire("AUCTION_HOUSE_SHOW")
+runAll()
+eq("reopened restores the deal", got and got[1] and got[1].id, 9)
+eq("reopened items read", info and info.read, 2)
+eq("reopened read time", info and info.newest, now)
+
+-- Blackwater's reads are its own.
+fire("AUCTION_HOUSE_CLOSED")
+got, info = nil, nil
+faction, subzone = nil, "Booty Bay"
+fire("AUCTION_HOUSE_SHOW")
+runAll()
+eq("other house empty", info and info.read or 0, 0)
+items[9] = {{buyoutAmount = 1000, quantity = 1}}
+fire("ITEM_SEARCH_RESULTS_UPDATED", {itemID = 9})
+runAll()
+eq("other house reads", info and info.read, 1)
+
+-- After an hour the reads are gone.
+fire("AUCTION_HOUSE_CLOSED")
+faction, subzone = "Horde", "Undercity"
+clock = now + 3601
+fire("AUCTION_HOUSE_SHOW")
+runAll()
+eq("expired", AHC.VisitInfo().read, 0)
+eq("expired no deals", #(AHC.LastDeals or {}), 0)
 
 -- A failure while judging is printed, not lost (the game hides Lua errors by default).
 local judge = AHC.Judge

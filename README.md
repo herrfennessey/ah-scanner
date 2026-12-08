@@ -376,8 +376,10 @@ Nothing is bought for you.
   Anywhere else the tab says the house is unknown: `/ahc house horde|blackwater` sets it until
   you close the auction house.
 - The **AHC Watch** Auctionator shopping list, rebuilt at login, holds the items with limits.
-- Results pile up over a visit and reset when the auction house closes. No window when the file
-  is more than 6 hours old.
+- What's read piles up per house and is kept for an hour, also after closing the auction house
+  (not over `/reload` or logging out): reopening it shows the list again, and the status line says
+  how long ago it was read. A new read of an item replaces the old one. No deals when the file is
+  more than 6 hours old.
 
 Install (the client needs a full restart the first time and whenever `AHC.toc` changes, `/reload`
 after that):

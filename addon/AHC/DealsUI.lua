@@ -226,7 +226,9 @@ local function statusText()
   local age = AHC_DATA and AHC_DATA.generated and math.floor((time() - AHC_DATA.generated) / 60)
   local parts = {where}
   if age then parts[#parts + 1] = ("data %d min old"):format(age) end
-  parts[#parts + 1] = ("%d items read"):format(shown.info.read or 0)
+  local read = ("%d items read"):format(shown.info.read or 0)
+  if shown.info.newest then read = read .. (" %d min ago"):format(math.floor((time() - shown.info.newest) / 60)) end
+  parts[#parts + 1] = read
   parts[#parts + 1] = #shown.rows == 1 and "1 bargain" or ("%d bargains"):format(#shown.rows)
   return table.concat(parts, ", ")
 end
