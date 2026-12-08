@@ -290,3 +290,19 @@ func TestBuildAddonDataIncludesDeals(t *testing.T) {
 		t.Fatalf("deals %+v", d.Deals)
 	}
 }
+
+// Names reach the addon as Lua 5.1 literals: quotes, backslashes and control bytes escaped the way
+// Lua 5.1 reads them, UTF-8 left as it is.
+func TestLuaQuote(t *testing.T) {
+	for in, want := range map[string]string{
+		`Thorium Widget`: `"Thorium Widget"`,
+		`a "b" \c`:       `"a \"b\" \\c"`,
+		"tab\there\n":    `"tab\009here\010"`,
+		"Crème Brûlée":   `"Crème Brûlée"`,
+		"soft­hyphen":    "\"soft­hyphen\"",
+	} {
+		if got := luaQuote(in); got != want {
+			t.Errorf("luaQuote(%q) = %s, want %s", in, got, want)
+		}
+	}
+}

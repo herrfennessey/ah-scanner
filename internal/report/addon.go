@@ -9,6 +9,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/herrfennessey/ah-scanner/internal/rollup"
@@ -74,6 +75,9 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 		sellPrice[id] = sp
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 
 	var out []AddonStats
 	for _, h := range houses {
@@ -110,6 +114,9 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 			blockDays[addonBlock(t)][addonDay(t)] = true
 		}
 		srows.Close()
+		if err := srows.Err(); err != nil {
+			return nil, err
+		}
 
 		cache := closures
 		if cache == nil {
@@ -367,25 +374,46 @@ func (d *AddonData) Lua() []byte {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			fmt.Fprintf(&b, "[%d]={f=%d,d=%d,w=%d,s=%q}", h, x.Floor, x.Deposit, x.Window, x.Sched)
+			fmt.Fprintf(&b, "[%d]={f=%d,d=%d,w=%d,s=%s}", h, x.Floor, x.Deposit, x.Window, luaQuote(x.Sched))
 		}
 		b.WriteString("}},\n")
 	}
 	fmt.Fprintf(&b, "},\nminprofit=%d,\ndeals={\n", d.MinProfit)
 	for _, id := range slices.Sorted(maps.Keys(d.Deals)) {
 		dl := d.Deals[id]
-		fmt.Fprintf(&b, "[%d]={nm=%q,b={", id, dl.Name)
+		fmt.Fprintf(&b, "[%d]={nm=%s,b={", id, luaQuote(dl.Name))
 		for i, h := range slices.Sorted(maps.Keys(dl.Buy)) {
 			x := dl.Buy[h]
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			fmt.Fprintf(&b, "[%d]={u=%d,n=%d,s=%d,h=%d,e=%d,c=%d,p=%q}", h, x.MaxBuy, x.Cap, x.SellAt, x.SellHouse, x.Net, x.Near, x.Play)
+			fmt.Fprintf(&b, "[%d]={u=%d,n=%d,s=%d,h=%d,e=%d,c=%d,p=%s}", h, x.MaxBuy, x.Cap, x.SellAt, x.SellHouse, x.Net, x.Near, luaQuote(x.Play))
 		}
 		b.WriteString("}},\n")
 	}
 	b.WriteString("},\n}\n")
 	return b.Bytes()
+}
+
+// luaQuote quotes s as a Lua 5.1 string literal (WoW's Lua). Go's %q is not one: its \x and \u
+// escapes mean something else in Lua 5.1. Bytes other than controls, quotes and backslashes go
+// through as they are, so UTF-8 names stay readable.
+func luaQuote(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"' || c == '\\':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		case c < 0x20 || c == 0x7f:
+			fmt.Fprintf(&b, "\\%03d", c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // addonDays is how much history the addon's advice is built from.
