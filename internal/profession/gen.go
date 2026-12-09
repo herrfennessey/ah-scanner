@@ -39,7 +39,7 @@ type prof struct {
 	line      int
 }
 
-var profs = []prof{{"leatherworking", "Leatherworking", 165}}
+var profs = []prof{{"leatherworking", "Leatherworking", 165}, {"cooking", "Cooking", 185}}
 
 type reagent struct{ item, qty int64 }
 
