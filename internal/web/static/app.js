@@ -340,7 +340,9 @@ function rowHTML(r) {
   </tr>`;
 }
 $("#view").addEventListener("click", (e) => {
-  const s = e.target.closest("[data-sort]");
+  // Only the browse list's own headers: other pages (Professions) sort with data-sort too, and
+  // their clicks bubble up to #view.
+  const s = e.target.closest("table.items [data-sort]");
   if (s) {
     const k = s.dataset.sort;
     state.dir = state.sort === k && state.dir === "desc" ? "asc" : "desc";
