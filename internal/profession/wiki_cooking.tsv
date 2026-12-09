@@ -1,0 +1,136 @@
+# Forever Cooking recipes: name, skill, source, new/old, item id (blank: the page shows none).
+# Transcribed from https://warcraft.wiki.gg/wiki/Forever_cooking_recipes (read 2026-12-09; page last edited 2026-11-05).
+# Values are the page's own; "?" is the page's "?". Duplicate rows are kept in page order. A cost
+# ({{cost|...}}, bought for a currency) is written Vendor; a trailing "(…)" disambiguation and a "#…" anchor are dropped from names.
+Basic Campfire Kit	1	Automatic	New	
+Charred Wolf Meat	1	Automatic	Old	
+Roasted Boar Meat	1	Automatic	Old	
+Herb Baked Egg	1	Automatic	Old	
+Brilliant Smallfish	1	Vendor	Old	
+Slitherskin Mackerel	1	Vendor	Old	
+Crispy Bat Wing	1	Vendor	Old	
+Gingerbread Cookie	1	Vendor	Old	
+Spiced Wolf Meat	10	Trainer	Old	
+Kaldorei Spider Kabob	10	Quest	Old	
+Scorpid Surprise	20	Vendor	Old	
+Cooking Fire	25	Trainer	Old	
+Venomous Smoothie	25	Vendor	New	
+Skywall Souffle	25	Quest	New	
+Peace Tea	25	Drop	New	
+Tasty Raptor Bites	25	Drop	New	
+Beer Basted Boar Ribs	25	Quest	Old	
+Pincer Bites	35	Vendor	New	
+Roasted Kodo Meat	25	Vendor	Old	
+Winter Veil Egg Nog	35	Vendor	Old	
+Smoked Bear Meat	40	Vendor	Old	
+Longjaw Mud Snapper	50	Vendor	Old	
+Rainbow Fin Albacore	50	Vendor	Old	
+Boiled Clams	50	Trainer	Old	
+Strider Stew	50	Quest	Old	
+Coyote Steak	50	Trainer	Old	
+Fillet of Frenzy	50	Vendor	Old	
+Loch Frenzy Delight	50	Vendor	Old	
+Goretusk Liver Pie	50	Quest	Old	
+Thistle Tea	60	Quest	Old	
+Blood Sausage	60	Quest	Old	
+Breakfast Omelette	75	Drop	New	
+Twice-Spiced Raptor Slice	75	Quest	New	
+Crab Cake	75	Trainer	Old	
+Westfall Stew	75	Quest	Old	
+Critter Cookie	80	?	New	
+Smoked Sagefish	80	Vendor	Old	
+Dry Pork Ribs	80	Trainer	Old	
+Crocolisk Steak	80	Quest	Old	
+Savory Whimsyfin Delight	85	Drop	New	
+Savory Deviate Delight	85	Drop	Old	
+Cooked Crab Claw	85	Vendor	Old	
+Journeyman Campfire Kit	90	Drop	New	
+Clam Chowder	90	Vendor	Old	
+Murloc Fin Soup	90	Quest	Old	
+Dig Rat Stew	90	Quest	Old	
+Slimy Smoothie	100	Vendor	New	
+Royal Tea	100	Drop	New	
+Redridge Goulash	100	Quest	Old	
+Bristle Whisker Catfish	100	Vendor	Old	
+Seasoned Wolf Kabob	100	Quest	Old	
+Crispy Lizard Tail	100	Vendor	Old	
+Succulent Pork Ribs	110	Drop	Old	
+Gooey Spider Cake	110	Quest	Old	
+Lean Venison	110	Vendor	Old	
+Big Bear Steak	110	Quest	Old	
+Crocolisk Gumbo	120	Quest	Old	
+Mrrggl Smrrthle	125	Vendor	New	
+Root Tea	125	Drop	New	
+Goblin Deviled Clams	150	Trainer	Old	
+Lean Wolf Steak	125	Vendor	Old	
+Hot Lion Chops	125	Quest	Old	
+Curiously Tasty Omelet	130	Quest	Old	
+Cookie's Feast	140	Drop	New	
+Heavy Crocolisk Stew	150	Vendor	Old	
+Tasty Lion Steak	150	Quest	Old	
+Rockscale Cod	175	Vendor	Old	
+Giant Scrambled Eggs	175	?	New	
+Bear Brisket	175	Drop	New	
+Mithril Headed Trout	175	Vendor	Old	
+Jungle Stew	175	Vendor	Old	
+Sagefish Delight	175	Vendor	Old	
+Hot Wolf Ribs	175	Vendor	Old	
+Carrion Surprise	175	Vendor	Old	
+Barbecued Buzzard Wing	175	Quest	Old	
+Roast Raptor	175	Vendor	Old	
+Soothing Turtle Bisque	175	Quest	Old	
+Giant Clam Scorcho	175	Vendor	Old	
+Mystery Stew	175	Vendor	Old	
+Calcified Smoothie	180	Vendor	New	
+Triage Tea	180	?	New	
+Raging Raptor Ribs	180	?	New	
+Plain Ol' Paletusk	185	Vendor	New	
+Expert Campfire Kit	200	?	New	
+Spicy Smoothie	200	Vendor	New	
+Briny Seafood Stew	200	?	New	
+Sunny Tea	200	?	New	
+Dragonbreath Chili	200	Vendor	Old	
+Spider Sausage	200	Trainer	Old	
+Heavy Kodo Stew	200	Vendor	Old	
+Spinefin Halibut	210	?	New	
+Goldthorn Tea	215	?	Old	
+Savory Stag Sliders	225	?	New	
+Raptor Rouladen	225	?	New	
+Plated Armorfish	225	?	New	
+Spotted Yellowtail	225	Vendor	Old	
+Filet of Redgill	225	Vendor	Old	
+Cooked Glossy Mightfish	225	Vendor	Old	
+Spiced Chili Crab	225	Vendor	Old	
+Tender Wolf Steak	225	Vendor	Old	
+Undermine Clam Chowder	225	Vendor	Old	
+Monster Omelet	225	Vendor	Old	
+Grilled Squid	240	Vendor	Old	
+Hot Smoked Bass	240	Vendor	Old	
+Wicked Smoothie	250	Vendor	New	
+Filet o' Flank	250	?	Old	
+Prowler Steak	250	?	Old	
+Sunrise Omelette	250	?	Old	
+Sage's Tea	250	?	New	
+Poached Sunscale Salmon	250	Vendor	Old	
+Nightfin Soup	250	Vendor	Old	
+Sweetpaw Jam	275	Vendor	New	
+Steaming Stag Steak	275	?	New	
+Bear Bruscitti	275	?	New	
+Bat Hachee	275	?	New	
+Prehistoric Pulled Raptor	275	?	New	
+Savory Turtle Stew	275	?	New	
+Swiftstrike Steak	275	?	New	
+Soaring Pamplona	275	?	New	
+Clam Linguine	275	?	New	
+Flank au Poivre	275	?	New	
+Baked Salmon	275	Vendor	Old	
+Mightfish Steak	275	Vendor	Old	
+Lobster Stew	275	Vendor	Old	
+Runn Tum Tuber Surprise	275	Drop	Old	
+Grand Lobster Banquet	280	?	New	
+Specklefin Feast	280	?	New	
+Iron Oven	300	?	New	
+Dirge's Kickin' Chimaerok Chops	300	Quest	Old	
+Darkclaw Bisque	300	Vendor	New	
+Smoked Redgill	300	Vendor	New	
+Smoked Desert Dumplings	325	?	Old	

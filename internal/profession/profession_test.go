@@ -57,6 +57,13 @@ func TestCatalogueInvariants(t *testing.T) {
 		t.Errorf("Winter Boots %+v", w)
 	}
 
+	checkStructure(t, p)
+}
+
+// checkStructure holds for every catalogue: each recipe makes an item from reagents, yellow is
+// never above grey, and no client spell appears twice.
+func checkStructure(t *testing.T, p Profession) {
+	t.Helper()
 	spells := map[int64]bool{}
 	for _, r := range p.Recipes {
 		if r.Item <= 0 || r.Per < 1 || len(r.Reagents) == 0 || r.Learn < 0 {
@@ -72,4 +79,43 @@ func TestCatalogueInvariants(t *testing.T) {
 			spells[r.Spell] = true
 		}
 	}
+}
+
+func TestCookingCatalogue(t *testing.T) {
+	p, ok := Find("cooking")
+	if !ok {
+		t.Fatal("cooking missing")
+	}
+	if p.SkillLine != 185 || len(p.Recipes) < 50 {
+		t.Fatalf("cooking skill line %d, %d recipes", p.SkillLine, len(p.Recipes))
+	}
+	// Yellow and grey from the client's SkillLineAbility, learn and source from the wiki, reagents
+	// and yield from the client's SpellEffect / SpellReagents (checked against the API by gen.go).
+	cases := []struct {
+		item, per    int64
+		reagents     map[int64]int64
+		learn        int
+		yellow, grey int
+		source       string
+	}{
+		{2679, 1, map[int64]int64{2672: 1}, 1, 45, 85, "Automatic"},                              // Charred Wolf Meat
+		{21072, 1, map[int64]int64{21071: 1, 2678: 1}, 80, 120, 160, "Vendor"},                   // Smoked Sagefish
+		{5480, 2, map[int64]int64{5471: 1, 2678: 4}, 110, 150, 190, "Vendor"},                    // Lean Venison
+		{21023, 5, map[int64]int64{2692: 1, 9061: 1, 8150: 1, 21024: 1}, 300, 325, 365, "Quest"}, // Dirge's Kickin' Chimaerok Chops
+	}
+	for _, c := range cases {
+		r := byItem(t, p, c.item)
+		if r.Per != c.per || r.Learn != c.learn || r.Yellow != c.yellow || r.Grey != c.grey || r.Source != c.source || !r.OnList {
+			t.Errorf("%s: %+v, want %+v", r.Name, r, c)
+		}
+		if len(r.Reagents) != len(c.reagents) {
+			t.Errorf("%s reagents %v, want %v", r.Name, r.Reagents, c.reagents)
+		}
+		for _, x := range r.Reagents {
+			if c.reagents[x.Item] != x.Qty {
+				t.Errorf("%s reagent %v, want %v", r.Name, x, c.reagents)
+			}
+		}
+	}
+	checkStructure(t, p)
 }
