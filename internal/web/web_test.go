@@ -381,7 +381,9 @@ func TestProfessionsAPI(t *testing.T) {
 		return resp.StatusCode
 	}
 	var list []professionInfo
-	if c := get("/api/professions", &list); c != 200 || len(list) != 1 || list[0].Key != "leatherworking" || list[0].Recipes < 500 {
+	// Leatherworking first: the page picks it by default.
+	if c := get("/api/professions", &list); c != 200 || len(list) != 2 || list[0].Key != "leatherworking" || list[0].Recipes < 500 ||
+		list[1].Key != "cooking" || list[1].Recipes < 50 {
 		t.Fatalf("%d %+v", c, list)
 	}
 	var v struct {
@@ -404,6 +406,14 @@ func TestProfessionsAPI(t *testing.T) {
 	}
 	if s := v.Rows[0].Houses[0].State; s != "no_data" {
 		t.Errorf("empty fixture should price nothing, got %s", s)
+	}
+	var cook struct {
+		Rows []struct {
+			Item int64 `json:"item"`
+		} `json:"rows"`
+	}
+	if c := get("/api/professions?prof=cooking", &cook); c != 200 || len(cook.Rows) != list[1].Recipes {
+		t.Fatalf("cooking: status %d, %d rows, want %d", c, len(cook.Rows), list[1].Recipes)
 	}
 	if c := get("/api/professions?prof=nope", nil); c != 404 {
 		t.Errorf("unknown profession: %d", c)
