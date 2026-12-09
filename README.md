@@ -327,6 +327,76 @@ success, the last new data, and consecutive failures. `ahc health` and the optio
 - a feed whose polls succeed but bring no new data for `stale_after` (3 h). A 304 is normal,
   but an endpoint that answers 304 forever has frozen.
 
+## In-game addon (`addon/AHC`)
+
+Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
+`AHC: Hold until 15:00`, with `on Blackwater` when that house nets more after its cut and deposit.
+
+- **Where the advice comes from.** After each publish the collector works out, for every item
+  with 10+ confirmed sales in 14 days on Horde or Blackwater, which of the next 48 hours are good
+  to post in. For Horde commodities buying 100+ units a day, that's the hours whose Berlin 3-hour
+  block usually has a lowest price within 3% of the item's best block; everything else may post
+  in any hour with buyers (waiting didn't pay on Blackwater in the replay, `research/sellhold.py`,
+  and wasn't scored on gear or thin items). The current hour holds when a supply surge has pushed
+  the price 20% under usual. Each item also gets the latest floor, a 24 h deposit and a hold
+  window (12 h + twice the median time a listing took to sell, up to 7 days). It's served as Lua
+  at `/api/addon/data.lua`.
+- **Flips.** The addon reads your last purchase of the item from Journalator. Past the window it says
+  `Sell`. Otherwise it holds while the floor, after the cut and deposit, is under what you paid.
+- **Only on items you hold**, and no line when the file is more than 6 hours old.
+- **Holding past cost** (the floor after the cut and deposit is under what you paid) shows the
+  window's end: only a new floor at the next sync can change that answer.
+
+### Live deals at the auction house
+
+At the auction house an **AHC** tab, after Auctionator's, lists what's worth flipping right now,
+most profit first: item, quantity, price, the most to pay, where and how to resell, and the profit.
+The tab's label counts the bargains (`AHC (5)`), the list keeps while you use other tabs, and
+clicking a row searches the item. Without Auctionator (whose LibAHTab adds the tab) a small window
+shows the first ten instead.
+Forever has the modern auction house without a full listing scan, so it comes in two steps:
+
+- **Browse** (Auctionator's full scan, a shopping list, any search) shows each item's cheapest
+  price and total units. Items whose cheapest is under their limit are leads, with an upper bound
+  on the profit: `Thunderwood from 1g20s (limit 1g45s), resell ~1g80s on Horde, hold  up to +38g`.
+- **Open the item** (or click the row) and every listing is read: the row becomes exact, filled
+  cheapest first up to the cap, `Thunderwood ×40 at 1g20s (limit 1g45s), ... +38g`, or goes away.
+
+Nothing is bought for you.
+
+- **Where the limits come from.** After each publish the collector runs the flip planner's resale
+  rules (casual style, budget ignored) for every item with 5+ certain sales, whatever is listed
+  now: the resale price on the best house, the units its buyers take within the play's window
+  (less what's already listed near that price), the most a unit may cost, and the planner's
+  expected-profit check. The addon only compares live prices with these and shows deals making
+  at least 1g (`minprofit` in the data, so it changes without an addon update). On a relist, live
+  listings near the resale that the NUC didn't count shrink the cap, and a cheaper one lowers the
+  resale and, in proportion, the most to pay.
+- **Which house.** A Horde auctioneer means Horde; a factionless one in Booty Bay means Blackwater.
+  Anywhere else the tab says the house is unknown: `/ahc house horde|blackwater` sets it until
+  you close the auction house.
+- The **AHC Watch** Auctionator shopping list, rebuilt at login, holds the items with limits.
+- What's read piles up per house and is kept for an hour, also after closing the auction house
+  (not over `/reload` or logging out): reopening it shows the list again, and the status line says
+  how long ago it was read. A new read of an item replaces the old one. No deals when the file is
+  more than 6 hours old.
+
+Install (the client needs a full restart the first time and whenever `AHC.toc` changes, `/reload`
+after that):
+
+```sh
+ln -s "$PWD/addon/AHC" "/Applications/World of Warcraft/_forever_/Interface/AddOns/AHC"
+cp addon/AHC/Data.lua.stub addon/AHC/Data.lua
+# sync every 15 minutes: point the plist at this checkout and your NUC
+sed -e "s|REPO|$PWD|" -e "s|http://nuc:4653|http://<nuc>:4653|" deploy/com.ahc.addon-sync.plist \
+  > ~/Library/LaunchAgents/com.ahc.addon-sync.plist
+launchctl load ~/Library/LaunchAgents/com.ahc.addon-sync.plist
+```
+
+New data takes effect at your next `/reload` or login; `bash deploy/addon-sync.sh` syncs by hand
+(`AHC_URL`, `AHC_ADDON_DIR`), and the job logs to `/tmp/ahc-addon-sync.log`. Tests:
+`for f in addon/AHC/test/*_test.lua; do lua "$f"; done`, `bash deploy/addon-sync_test.sh`.
+
 ## Connect Claude (MCP)
 
 The container serves MCP over streamable HTTP at `http://<nuc>:4653/mcp` on your local

@@ -145,7 +145,14 @@ func RebuildFlipCache(ctx context.Context, st *store.Store, depositRate float64)
 
 // BuildFlipInputs reads current order books and 7 days of daily rows for every house.
 func BuildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, now time.Time) (*FlipInputs, error) {
-	return buildFlipInputs(ctx, st, houses, depositRate, now, false)
+	return buildFlipInputs(ctx, st, houses, depositRate, now, false, false)
+}
+
+// BuildDealInputs is BuildFlipInputs for every item with sales evidence (5+ certain sales on some
+// house), whatever is listed now: the in-game addon judges live listings against limits planned
+// from these (PlanDeals). The books are what competes with the resale.
+func BuildDealInputs(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, now time.Time) (*FlipInputs, error) {
+	return buildFlipInputs(ctx, st, houses, depositRate, now, false, true)
 }
 
 // BuildFlipInputsAt rebuilds the inputs as they were at a past time (for the backtest): order
@@ -153,10 +160,10 @@ func BuildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 // events up to then. Today's market value and volatility come from the days before, since
 // today's daily row already holds what happened after.
 func BuildFlipInputsAt(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, at time.Time) (*FlipInputs, error) {
-	return buildFlipInputs(ctx, st, houses, depositRate, at, true)
+	return buildFlipInputs(ctx, st, houses, depositRate, at, true, false)
 }
 
-func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, now time.Time, past bool) (*FlipInputs, error) {
+func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, depositRate float64, now time.Time, past, all bool) (*FlipInputs, error) {
 	at := now.Unix()
 	in := &FlipInputs{ComputedAt: at, Houses: houses, SpanDays: 7}
 	from := rollup.DayString(now.AddDate(0, 0, -6), rollup.Berlin)
@@ -314,11 +321,8 @@ func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 		if !evidence {
 			continue
 		}
-		for _, h := range houses {
-			if s := m[h.Faction]; !h.ViewOnly && s != nil && s.Min > 0 && float64(s.Min) <= 0.85*float64(best) {
-				keep = append(keep, k)
-				break
-			}
+		if all || flipCandidate(m, houses, best) {
+			keep = append(keep, k)
 		}
 	}
 	want := map[key]bool{}
@@ -407,6 +411,49 @@ func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 			Deposit: int64(math.Round(float64(sellPrice[k.Item]) * depositRate)), Houses: stats[k]})
 	}
 	return in, nil
+}
+
+// flipCandidate: some tradeable house lists the item at least 15% under the most it could fetch
+// (best: the highest market value or lowest price over the houses).
+func flipCandidate(m map[string]*FlipStat, houses []FlipHouse, best int64) bool {
+	for _, h := range houses {
+		if s := m[h.Faction]; !h.ViewOnly && s != nil && s.Min > 0 && float64(s.Min) <= 0.85*float64(best) {
+			return true
+		}
+	}
+	return false
+}
+
+// FlipSubset takes the flip inputs out of deal inputs (BuildDealInputs): the items that are flip
+// candidates, with the house sell rates summed over them alone, exactly as BuildFlipInputs builds
+// them. The collector builds the deal inputs once and saves this as the flip cache.
+func (in *FlipInputs) FlipSubset() *FlipInputs {
+	out := &FlipInputs{ComputedAt: in.ComputedAt, SpanDays: in.SpanDays, Houses: in.Houses, Front: map[string]*FrontStat{}}
+	for _, it := range in.Items {
+		best := int64(0)
+		for _, s := range it.Houses {
+			best = max(best, s.Fair, s.Min)
+		}
+		if flipCandidate(it.Houses, in.Houses, best) {
+			out.Items = append(out.Items, it)
+		}
+	}
+	if len(out.Items) == 0 {
+		return out
+	}
+	for _, h := range in.Houses {
+		if !h.Tracked {
+			continue
+		}
+		f := &FrontStat{}
+		for _, it := range out.Items {
+			if s := it.Houses[h.Faction]; s != nil && s.Front != nil {
+				f.add(s.Front)
+			}
+		}
+		out.Front[h.Faction] = f
+	}
+	return out
 }
 
 // bookRows reads the open listings of a house by item and price, cheapest first. In the past
@@ -837,16 +884,23 @@ func bestPlay(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, all
 	return Flip{}, why
 }
 
-// planOne decides one item on one route for one play. reason is "" (a flip), "slow", "gap",
-// "budget", "falling", "unproven" or "deposit".
-func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, houseFront *FrontStat, maxSpend int64, o playOptions) (Flip, string) {
+// resale is what the resale side of a flip allows, before any listing to buy is looked at.
+type resale struct {
+	ceiling, allyPrice, refFair int64
+	rate, salesDay, minROI, dep float64
+	premium                     bool
+	why                         string
+}
+
+// resaleTerms applies the resale gates of a route and play: how fast and at what price the item
+// resells, the minimum return and the deposit per unit. reason is "" or "slow", "falling", "gap".
+func resaleTerms(it FlipItem, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, o playOptions) (resale, string) {
 	var rate float64 // units/day the resale market absorbs (floor)
 	var salesDay float64
 	var ceiling int64 // highest sensible resale price
 	var allyPrice int64
 	var refFair int64 // market value the resale is judged against for a slide
 	var why string
-	window := o.p.WindowHours / 24
 	// Horde → Blackwater with Blackwater's own purchases on record: judged on Blackwater alone.
 	// Its buyers often pay well over either home price for cheap goods (convenience: Coarse
 	// Thread ~89c on Blackwater against 12c at both homes, the purchases not reposts), so the
@@ -863,21 +917,21 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 	case kind == "alliance" && !premium:
 		// Rule: the Alliance must buy it fast, and pay more at home than our Blackwater price.
 		if ally == nil || !ally.Tracked {
-			return Flip{}, "slow"
+			return resale{}, "slow"
 		}
 		a := it.Houses["alliance"]
 		if a == nil || a.Sales < 5 || a.SalesPerDay < max(3, o.minSales) || (s.Volatile && !o.volatile) {
-			return Flip{}, "slow"
+			return resale{}, "slow"
 		}
 		if !o.volatile && a.Trend < fallingTrend {
-			return Flip{}, "falling"
+			return resale{}, "falling"
 		}
 		allyPrice = a.Min
 		if c := marketCeiling(a, o); c > 0 && (allyPrice == 0 || c < allyPrice) {
 			allyPrice = c
 		}
 		if allyPrice == 0 {
-			return Flip{}, "gap"
+			return resale{}, "gap"
 		}
 		ceiling = int64(float64(allyPrice) * (1 - o.AllyEdge))
 		// A resale far under market value means a slide: judged against the lower of the two
@@ -891,10 +945,10 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 		why = fmt.Sprintf("Alliance pays %s at home and buys %.0f times a day; yours on Blackwater is cheaper", Gold(allyPrice), a.SalesPerDay)
 	default: // relist, cross and the Blackwater premium
 		if s.Sales < 5 || s.SalesPerDay < o.minSales || (s.Volatile && !o.volatile) || s.Fair == 0 {
-			return Flip{}, "slow"
+			return resale{}, "slow"
 		}
 		if !o.volatile && s.Evidence && s.Trend < fallingTrend {
-			return Flip{}, "falling"
+			return resale{}, "falling"
 		}
 		ceiling = marketCeiling(s, o) // never bet on the price going above what buyers pay
 		// Blackwater → Horde into a market that moved up: the 7-day value lags what Horde buyers
@@ -922,7 +976,6 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 			ceiling = home - 1
 		}
 	}
-	relist := kind == "relist"
 	// Deposit per unit on the house we sell on, for the listing this play posts: it.Deposit is
 	// for an 8-hour listing and scales with the duration (Journalator: 2h, 8h and 24h listings
 	// paid 5%, 20% and 60% of vendor value on Horde, and 5x that on Blackwater). Charging the
@@ -931,6 +984,78 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 	if sell.DepositMult > 0 {
 		dep *= sell.DepositMult
 	}
+	return resale{ceiling: ceiling, allyPrice: allyPrice, refFair: refFair, rate: rate, salesDay: salesDay,
+		minROI: minROI, dep: dep, premium: premium, why: why}, ""
+}
+
+// demandAt is units/day bought at or above p lately (half the 48-hour purchases at or above it),
+// capped at rate; rate itself without evidence.
+func demandAt(s *FlipStat, rate float64, p int64) float64 {
+	if !s.Evidence {
+		return rate
+	}
+	u, _ := atOrAbove(s.Sold48, p)
+	return math.Min(rate, float64(u)/2)
+}
+
+// outlook is a lot's expected profit over the play's listing rounds, with the odds behind it.
+type outlook struct {
+	expected                             int64
+	chance, under, soldOut, visits, days float64
+}
+
+// playOutlook weighs the listing rounds of the play: each sells with the measured chance; one that
+// doesn't may be undercut (and relisted, for the plays that relist). Stock left at the end of the
+// window is valued at the going price. demand is units/day bought at or above sellAt.
+func playOutlook(s *FlipStat, houseFront *FrontStat, sell FlipHouse, o playOptions, sellAt, upTo, units, competing int64,
+	demand float64, gross, cost, depositAtRisk, profit int64) outlook {
+	days := float64(units+competing) / math.Max(demand, 1e-9)
+	// The fallback table is measured over 12 hours: scaled to the round, as if each hour were
+	// an equal, independent chance.
+	fallback := 1 - math.Pow(1-sellChance(sell.Faction, days), o.p.CheckHours/12)
+	chance := frontChance(s, houseFront, o.p.CheckHours, fallback)
+	under := 0.0 // a hold never relists, whatever happens
+	if o.p.Relists {
+		under = undercutChance(s, houseFront, o.p.CheckHours, fallbackUndercut)
+	}
+	rounds := o.p.rounds()
+	// A round that doesn't sell costs a relist when the listing was undercut, or ran out.
+	// A listing that outlasts the window (a check-in's 24h) never runs out before the last visit.
+	expire := math.Min(1, o.p.CheckHours/o.p.ListHours)
+	if !o.p.Relists || o.p.ListHours >= o.p.WindowHours {
+		expire = 0
+	}
+	// Stock left at the end of the window goes at what buyers lately pay (or what it cost,
+	// when that's unknown), after the undercuts it went through, and at least one market move.
+	going := upTo
+	if s.Clearing > 0 {
+		going = s.Clearing
+	}
+	going = min(going, int64(float64(sellAt)*math.Pow(undercutRatio, math.Max(1, under*float64(rounds)))))
+	leftover := int64(math.Round(float64(going) * (1 - sell.Cut) * float64(units)))
+	expected, visits, soldOut := expectedProfit(gross, cost, depositAtRisk, chance, under, expire, rounds, leftover)
+	// Camping delivered about 80% of what this model promised in the backtest (holds ~99%):
+	// hourly relists in a busy market cost more than the measured odds show. So a camp must
+	// promise 25% more than the other plays to be picked.
+	if o.play == PlayCamp {
+		expected = int64(float64(expected) * campDelivered)
+	}
+	// The deposit comes back on a sale, but profit_if_sold is quoted with one lost: the
+	// expected profit is never more than that.
+	expected = min(expected, profit)
+	return outlook{expected: expected, chance: chance, under: under, soldOut: soldOut, visits: visits, days: days}
+}
+
+// planOne decides one item on one route for one play. reason is "" (a flip), "slow", "gap",
+// "budget", "falling", "unproven" or "deposit".
+func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, houseFront *FrontStat, maxSpend int64, o playOptions) (Flip, string) {
+	window := o.p.WindowHours / 24
+	r, reason := resaleTerms(it, s, buy, sell, kind, ally, o)
+	if reason != "" {
+		return Flip{}, reason
+	}
+	ceiling, allyPrice, refFair, rate, salesDay, minROI, dep, premium, why := r.ceiling, r.allyPrice, r.refFair, r.rate, r.salesDay, r.minROI, r.dep, r.premium, r.why
+	relist := kind == "relist"
 
 	// Resale price: the ceiling, or just under the cheapest competing listing. In the same house
 	// the competition is what's left after our own purchases, so iterate until stable.
@@ -1001,13 +1126,7 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 	// would have caught), or the window's sales rate when there's no evidence. Horde → Blackwater
 	// is sized to Blackwater's purchases too, never to an assumed share of the Alliance's demand
 	// (sizing to that capture left stock unsold: in the backtest the route returned 3g on 54g).
-	demand := func(p int64) float64 {
-		if !s.Evidence {
-			return rate
-		}
-		u, _ := atOrAbove(s.Sold48, p)
-		return math.Min(rate, float64(u)/2)
-	}
+	demand := func(p int64) float64 { return demandAt(s, rate, p) }
 	// Everything near our price must clear within the window: our units and the competition.
 	clearCap = int64(rate * window)
 	if clearCap < 1 {
@@ -1073,40 +1192,8 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 		skip = units
 	}
 	competing := nearSupply(s, sellAt, skip)
-	days := float64(units+competing) / math.Max(demand(sellAt), 1e-9)
-	// The fallback table is measured over 12 hours: scaled to the round, as if each hour were
-	// an equal, independent chance.
-	fallback := 1 - math.Pow(1-sellChance(sell.Faction, days), o.p.CheckHours/12)
-	chance := frontChance(s, houseFront, o.p.CheckHours, fallback)
-	under := 0.0 // a hold never relists, whatever happens
-	if o.p.Relists {
-		under = undercutChance(s, houseFront, o.p.CheckHours, fallbackUndercut)
-	}
-	rounds := o.p.rounds()
-	// A round that doesn't sell costs a relist when the listing was undercut, or ran out.
-	// A listing that outlasts the window (a check-in's 24h) never runs out before the last visit.
-	expire := math.Min(1, o.p.CheckHours/o.p.ListHours)
-	if !o.p.Relists || o.p.ListHours >= o.p.WindowHours {
-		expire = 0
-	}
-	// Stock left at the end of the window goes at what buyers lately pay (or what it cost,
-	// when that's unknown), after the undercuts it went through, and at least one market move.
-	going := upTo
-	if s.Clearing > 0 {
-		going = s.Clearing
-	}
-	going = min(going, int64(float64(sellAt)*math.Pow(undercutRatio, math.Max(1, under*float64(rounds)))))
-	leftover := int64(math.Round(float64(going) * (1 - sell.Cut) * float64(units)))
-	expected, visits, soldOut := expectedProfit(gross, cost, depositAtRisk, chance, under, expire, rounds, leftover)
-	// Camping delivered about 80% of what this model promised in the backtest (holds ~99%):
-	// hourly relists in a busy market cost more than the measured odds show. So a camp must
-	// promise 25% more than the other plays to be picked.
-	if o.play == PlayCamp {
-		expected = int64(float64(expected) * campDelivered)
-	}
-	// The deposit comes back on a sale, but profit_if_sold is quoted with one lost: the
-	// expected profit is never more than that.
-	expected = min(expected, profit)
+	ol := playOutlook(s, houseFront, sell, o, sellAt, upTo, units, competing, demand(sellAt), gross, cost, depositAtRisk, profit)
+	expected, chance, under, soldOut, visits, days := ol.expected, ol.chance, ol.under, ol.soldOut, ol.visits, ol.days
 	if expected < o.MinProfit {
 		return Flip{}, "deposit" // likely relists, undercuts and leftover stock eat it
 	}

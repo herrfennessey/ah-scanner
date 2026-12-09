@@ -962,3 +962,21 @@ func (s *Store) SupplyPoints(ctx context.Context, houseID, since int64) ([]json.
 	}
 	return out, rows.Err()
 }
+
+// SaveAddonCache stores the precomputed addon file (opaque bytes to the store).
+func (s *Store) SaveAddonCache(ctx context.Context, computedAt int64, data []byte) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO addon_cache (id, computed_at, data) VALUES (1, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET computed_at=excluded.computed_at, data=excluded.data`, computedAt, data)
+	return err
+}
+
+// LoadAddonCache returns the stored addon file, or nil if none.
+func (s *Store) LoadAddonCache(ctx context.Context) (int64, []byte, error) {
+	var t int64
+	var b []byte
+	err := s.DB.QueryRowContext(ctx, `SELECT computed_at, data FROM addon_cache WHERE id=1`).Scan(&t, &b)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil, nil
+	}
+	return t, b, err
+}

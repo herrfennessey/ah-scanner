@@ -218,6 +218,13 @@ func run(ctx context.Context, cmd string, args []string) error {
 			}
 			fmt.Fprintf(os.Stderr, "ahc: rebuilt the flips for %d items as of the scan at %s (%s)\n", len(in.Items),
 				time.Unix(in.ComputedAt, 0).Format("2006-01-02 15:04"), time.Since(start).Round(time.Second))
+			start = time.Now()
+			ad, err := report.RebuildAddonCache(ctx, st, cfg.DepositRate, cfg.AmbiguousWeight)
+			if err != nil {
+				return fmt.Errorf("rebuild addon: %w", err)
+			}
+			fmt.Fprintf(os.Stderr, "ahc: rebuilt the addon file for %d items (%d bytes, %s)\n", len(ad.Items), len(ad.Lua()),
+				time.Since(start).Round(time.Second))
 		}
 		addr := cfg.Listen
 		if addr == "" {
