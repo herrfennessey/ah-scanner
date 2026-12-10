@@ -1011,7 +1011,9 @@ const STAT_SHORT = { DPS: "DPS", STRENGTH: "Str", AGILITY: "Agi", STAMINA: "Sta"
   SPELL_HEALING_DONE: "Heal", SPELL_DAMAGE_DONE: "Spell dmg", SPELL_POWER: "SP", MANA_REGENERATION: "MP5", HEALTH_REGEN: "HP5" };
 let upSpecs = null; // [{key, name, icon}] from /api/upgrades/specs
 // Edited weights per spec.
-const weightsKey = (p) => `upWeights:${p}`;
+// Restoration's key moved when its model changed (2026-12-10): weights edited under the old model
+// would override the new one's.
+const weightsKey = (p) => (p === "resto" ? "upWeights:resto:2" : `upWeights:${p}`);
 const CONTENT = { dungeon: "Dungeon", questing: "Questing", boss: "Boss" };
 function statLine(it) {
   const parts = Object.entries(it.stats || {}).filter(([, v]) => v).map(([k, v]) => `+${v} ${STAT_SHORT[k] || k.toLowerCase().replace(/_/g, " ")}`);
@@ -1091,10 +1093,17 @@ const fromModel = (d, k) => !!d.model && d.base_weights && k in d.base_weights &
 // modelLine explains the Restoration weights: the sheet they came from and what each is made of.
 function modelLine(m) {
   if (m.kind === "feral") return feralLine(m);
-  const r = m.result, p = r.Parts, sh = m.sheet, n = (x) => (+x).toFixed(2);
-  return `<p class="fine up-model"><b>${esc(m.profile.Name)}</b> (${m.profile.T} s per mana bar, out of mana ${Math.round(m.profile.Pressure * 100)}% of the time):
-    Intellect ${n(r.Int)} = crit ${n(p.intCrit)} + mana ${n(p.intMana)} · Spirit ${n(r.Spirit)} = Bloom ${n(p.spiBloom)} + regen ${n(p.spiRegen)} + Innervate ${n(p.spiInn)} ·
-    MP5 ${n(r.MP5)} · crit ${n(r.Crit)} per 1%. From level ${sh.level}, ${Math.round(sh.mana)} mana, ${Math.round(sh.int)} Int, ${Math.round(sh.spirit)} Spi,
+  const r = m.result, p = m.profile, x = r.Per10, sh = m.sheet, n = (v) => (+v).toFixed(2);
+  let head, gains;
+  if (p.Mode === "drink") {
+    head = `${p.PullSec} s pulls, ${p.GapSec} s between, ${p.CPM} casts a minute): ${r.DrinkSec > 0 ? `about <b>${r.DrinkSec.toFixed(1)} s drinking per pull</b>` : "<b>no drinking</b>, mana to spare"}`;
+    gains = `Drinking saved per pull: +10 healing ${n(x.hp)} s · +10 Spirit ${n(x.spirit)} s · +10 MP5 ${n(x.mp5)} s · +10 Intellect ${n(x.int)} s · +1% crit ${n(x.crit)} s`;
+  } else {
+    head = `pulls of ${p.PullSecs[0]}–${p.PullSecs[p.PullSecs.length - 1]} s at ${p.CPM} casts a minute; drinking between them is expected): ${r.ManaLastsSec < 0 || r.ManaLastsSec >= p.PullSecs[p.PullSecs.length - 1] ? "<b>your mana never runs out</b> on these pulls" : `your mana runs out after about <b>${Math.round(r.ManaLastsSec)} s</b>`}`;
+    gains = `More healing over those pulls: +10 healing ${n(x.hp)}% · +10 Spirit ${n(x.spirit)}% · +10 MP5 ${n(x.mp5)}% · +10 Intellect ${n(x.int)}% · +1% crit ${n(x.crit)}%`;
+  }
+  return `<p class="fine up-model"><b>${esc(p.Name)}</b> (${head}. ${gains}.
+    Per point against 1 healing: Spirit ${n(r.Spirit)} · Intellect ${n(r.Int)} · MP5 ${n(r.MP5)} · crit ${n(r.Crit)} per 1%. From level ${sh.level}, ${Math.round(sh.mana)} mana, ${Math.round(sh.int)} Int, ${Math.round(sh.spirit)} Spi,
     +${Math.round(sh.hp)} healing, ${Math.round(sh.mp5)} MP5, ${n(sh.crit)}% crit; ${esc(m.talents)}.</p>`;
 }
 // feralLine explains the Feral weights: the fight, the Cat Form values and each weight.
@@ -1116,7 +1125,7 @@ async function renderUpgrades() {
       <label>Character <input name="character" value="${esc(f.character)}" size="16" placeholder="First Last"></label>
       <input type="hidden" name="preset" value="${esc(f.preset)}">
       <details class="up-spec" id="up-spec"><summary aria-label="Spec">${specLabel(f.preset)}</summary><div class="up-spec-menu" role="listbox"></div></details>
-      <label class="up-content" title="The weights are worked out from your sheet for this kind of content: for Feral the target's level, how often you're behind it and your finishers; for Restoration how long you heal per mana bar and how often you run out.">Content <select name="content">${Object.entries(CONTENT).map(([k, v]) => `<option value="${k}" ${f.content === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label class="up-content" ${f.preset === "resto" ? "hidden" : ""} title="The Feral weights are worked out from your sheet for this kind of content: the target's level, how often you're behind it and your finishers. Restoration picks its content from your level.">Content <select name="content">${Object.entries(CONTENT).map(([k, v]) => `<option value="${k}" ${f.content === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
       <label title="Biggest upgrade first instead of the most per gold, and skip items more than 10 levels below you: buy once, not every few levels."><input type="checkbox" name="buyOnce" ${f.buyOnce ? "checked" : ""}> Buy once</label>
       <label><input type="checkbox" name="ahead" ${f.ahead ? "checked" : ""}> include the next 3 levels</label>
       <label>Min gain <input name="minGain" type="number" step="1" value="${esc(String(f.minGain))}" style="width:4em"></label>
@@ -1145,6 +1154,7 @@ async function renderUpgrades() {
     picker.open = false;
     if (form.preset.value === b.dataset.spec) return;
     form.preset.value = b.dataset.spec;
+    form.querySelector(".up-content").hidden = b.dataset.spec === "resto"; // Restoration picks content by level
     drawSpecs();
     load();
   });

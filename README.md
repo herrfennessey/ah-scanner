@@ -123,7 +123,7 @@ buying everything up to any price on hover.
 **Upgrades** (preview, druids for now) loads a character from the armory (first and last name,
 e.g. Sine Wave) and ranks every item listed now on Horde and Blackwater that beats what it
 wears, by stat gain per gold (or, with **Buy once**, biggest gain first and nothing more than 10
-levels below). Pick a **spec** and the **content** (questing, dungeon, boss); the weights are
+levels below). Pick a **spec** (and for Feral the **content**: questing, dungeon, boss); the weights are
 worked out per character from its armory sheet and its real talents (both dual-spec groups come
 back from the armory, whichever is active), and the page explains each one:
 
@@ -131,11 +131,19 @@ back from the armory, whichever is active), and the page explains each one:
   energy, combo points, Omen of Clarity, Rake/Rip/Bite, the attack table by level difference),
   weights as finite differences. Ability ranks are from `wowsims/forever`; Natural Instinct's
   crit bonus and Ferocity on Rake follow their tooltips. Stamina is your own choice (1 by default).
-- **Restoration**, in healing power: one mana bar per fight, blending throughput and
-  mana-limited healing by how often you run out (`internal/upgrade/resto.go`: Reflection, Bloom,
-  Innervate, talents by level). Base mana matches the client's `basemp` table.
+- **Restoration**, in healing power, with the profile picked by level (`internal/upgrade/resto.go`).
+  *Levelling dungeons* value gear by the drinking it saves per pull: a pull needs a fixed amount of
+  healing, a better sheet heals it in fewer casts or gets more mana back during the pull, the walk
+  and the drink. *Dungeons at 60* expect drinking between pulls and value the healing a pull gets
+  out of you: min(casts there's time for, casts the mana pays for) over pulls of 30 s to 3 min, so
+  mana stats count once a pull runs the bar dry. The cast mix is Rejuvenation, Regrowth and
+  Swiftmend, with Wild Growth only on Clearcasting. Heals, talents, Bloom, Spirit regen and
+  Innervate follow the Forever client's spell tables and the combat-log evidence in
+  [`wowsims/forever`](https://github.com/wowsims/forever) (`docs/evidence/` EV-0020, 0114, 0253,
+  0274); water by level from the Forever item tooltips; base mana from the client's `basemp` table.
+  Pull lengths, casts a minute and overheal are stated assumptions on each profile.
 
-Both are pinned to their specs' test vectors. Weights stay editable on the page (kept in the
+Feral is pinned to its spec's test vectors. Weights stay editable on the page (kept in the
 browser). Procs, use and equip effects are flagged, not valued. A new spec is a preset in
 `internal/upgrade` plus its model; the page lists specs from `/api/upgrades/specs`.
 

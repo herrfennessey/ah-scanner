@@ -50,8 +50,9 @@ var talentByName = map[string]upgrade.Talent{"Heart of the Wild": upgrade.HotW, 
 	"Bloom": upgrade.Bloom, "Gift of Nature": upgrade.GoN, "Swiftmend": upgrade.Swiftmend,
 	"Improved Rejuvenation": upgrade.ImpRejuv, "Living Spirit": upgrade.LivingSpirit, "Nature's Swiftness": upgrade.NS,
 	"Reflection": upgrade.Reflection, "Improved Regrowth": upgrade.ImpRegrowth, "Wild Growth": upgrade.WildGrowth,
-	"Tranquil Spirit": upgrade.Tranq,
-	"Furor":           upgrade.Furor, "Feral Swiftness": upgrade.FeralSwiftness, "Feral Instinct": upgrade.FeralInstinct,
+	"Tranquil Spirit": upgrade.Tranq, "Genesis": upgrade.Genesis, "Nature's Splendor": upgrade.Splendor,
+	"Nature's Majesty": upgrade.Majesty, "Moonglow": upgrade.Moonglow, "Nature's Focus": upgrade.NaturesFocus,
+	"Furor": upgrade.Furor, "Feral Swiftness": upgrade.FeralSwiftness, "Feral Instinct": upgrade.FeralInstinct,
 	"Feral Charge": upgrade.FeralCharge, "Sharpened Claws": upgrade.SharpenedClaws, "Shredding Attacks": upgrade.ShreddingAttacks,
 	"Predatory Discipline": upgrade.PredatoryDiscipline, "Predatory Strikes": upgrade.PredatoryStrikes,
 	"Blood Frenzy": upgrade.BloodFrenzy, "Leader of the Pack": upgrade.LeaderOfThePack, "Natural Instinct": upgrade.NaturalInstinct,
@@ -428,11 +429,11 @@ func (s *Server) apiUpgrades(w http.ResponseWriter, r *http.Request) {
 		weights[k] = v
 	}
 	// Restoration: Spirit, MP5, Intellect and crit come from the model on this character's sheet
-	// (upgrade.ComputeResto) for the chosen content.
+	// (upgrade.ComputeResto) for the profile of its level; the Content selector is Feral's.
 	var model any
 	switch q.Get("preset") {
 	case "resto":
-		m, err := restoModel(c, q.Get("content"))
+		m, err := restoModel(c)
 		if err != nil {
 			fail(w, 422, fmt.Errorf("can't work out Restoration weights for this character: %w", err))
 			return
@@ -546,7 +547,6 @@ func feralModel(c *character, content string) (feralModelOut, error) {
 // restoModelOut is the Restoration model's result for the page: the weights it set and why.
 type restoModelOut struct {
 	Kind    string               `json:"kind"` // "resto"
-	Content string               `json:"content"`
 	Profile upgrade.Profile      `json:"profile"`
 	Sheet   map[string]float64   `json:"sheet"` // the inputs taken from the armory
 	Talents string               `json:"talents"`
@@ -555,16 +555,14 @@ type restoModelOut struct {
 }
 
 // restoModel runs upgrade.ComputeResto on the character's sheet: level, Intellect, Spirit, spell
-// crit and max mana from the armory statistics, +healing and MP5 summed from the equipped gear.
-func restoModel(c *character, content string) (restoModelOut, error) {
+// crit and max mana from the armory statistics, +healing and MP5 summed from the equipped gear. The
+// profile follows the level: levelling dungeons below 60, dungeons at 60.
+func restoModel(c *character) (restoModelOut, error) {
 	if err := needStats(c, "intellect", "spirit", "spell_crit"); err != nil {
 		return restoModelOut{}, err
 	}
-	prof, ok := upgrade.RestoProfiles[content]
-	if !ok {
-		content, prof = "dungeon", upgrade.RestoProfiles["dungeon"]
-	}
-	in := upgrade.DefaultRestoInputs(c.Level, prof)
+	prof := upgrade.RestoProfileFor(c.Level)
+	in := upgrade.RestoInputs{Level: c.Level, Talents: upgrade.DefaultTalents(c.Level)}
 	in.Int, in.Spirit, in.CritPct, in.ManaOverride = c.Stats["intellect"], c.Stats["spirit"], c.Stats["spell_crit"], c.Stats["power"]
 	talents := "default levelling build"
 	if resto, ok := c.Specs["Restoration"]; ok && len(resto.Talents) > 0 {
@@ -592,11 +590,11 @@ func restoModel(c *character, content string) (restoModelOut, error) {
 			in.MP5 += it.Stats["MANA_REGENERATION"]
 		}
 	}
-	res, err := upgrade.ComputeResto(in)
+	res, err := upgrade.ComputeResto(in, prof)
 	if err != nil {
 		return restoModelOut{}, err
 	}
-	return restoModelOut{Kind: "resto", Content: content, Profile: prof, Result: res, Talents: talents,
+	return restoModelOut{Kind: "resto", Profile: prof, Result: res, Talents: talents,
 		Sheet: map[string]float64{"level": float64(in.Level), "int": in.Int, "spirit": in.Spirit, "hp": in.HP,
 			"mp5": in.MP5, "crit": in.CritPct, "mana": in.ManaOverride},
 		// Crit is per 1%; items carry rating at 14 per 1% (client combat ratings table).
