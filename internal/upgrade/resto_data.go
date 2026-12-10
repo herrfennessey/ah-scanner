@@ -133,3 +133,11 @@ var healSpells = map[Spell]healSpell{
 	WildGrowthSpell: {ticks: 7, ranks: []healRank{{40, 550, 0, 0, 40, .066, false}, {50, 755, 0, 0, 60, .066, false},
 		{60, 1050, 0, 0, 97, .066, false}}},
 }
+
+// restoWater is vendor water by required level, from the Forever item tooltips in the item table:
+// 159 Refreshing Spring Water, 1179 Ice Cold Milk, 1205 Melon Juice, 1708 Sweet Nectar,
+// 1645 Moonberry Juice, 8766 Morning Glory Dew ("Restores N mana over S sec").
+var restoWater = []struct {
+	level     int
+	mana, sec float64
+}{{1, 151, 18}, {5, 437, 21}, {15, 835, 24}, {25, 1344, 27}, {35, 1915, 30}, {45, 2821, 30}}
