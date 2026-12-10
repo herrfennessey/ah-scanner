@@ -23,7 +23,7 @@ type Profile struct {
 	Key, Name string
 	Mode      string    // "drink" or "throughput"
 	PullSec   float64   // drink: combat seconds per pull
-	GapSec    float64   // drink: seconds between pulls (walking, looting), not drinking
+	GapSec    float64   // seconds between pulls: walking and looting (drink), plus drinking (throughput)
 	PullSecs  []float64 // throughput: the pull lengths summed over
 	CPM       float64   // casts a minute a pull calls for (drink) or the druid keeps up (throughput)
 	Mix       map[Spell]float64
@@ -43,7 +43,7 @@ var RestoProfiles = map[string]Profile{
 		Mix: map[Spell]float64{Rejuv: 45, Regrowth: 40, SwiftmendSpell: 15}, WGTargets: 3, FSR: 0.7,
 		BloomEff: 0.5, Useful: 0.8},
 	"dungeon60": {Key: "dungeon60", Name: "Dungeons at 60", Mode: "throughput", PullSecs: []float64{30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180},
-		CPM: 12, Mix: map[Spell]float64{Rejuv: 40, Regrowth: 45, SwiftmendSpell: 15}, WGTargets: 3.5, FSR: 0.9,
+		GapSec: 60, CPM: 12, Mix: map[Spell]float64{Rejuv: 40, Regrowth: 45, SwiftmendSpell: 15}, WGTargets: 3.5, FSR: 0.9,
 		BloomEff: 0.5, Useful: 0.8},
 }
 
@@ -109,14 +109,23 @@ func pullParts(sh restoSheet, t map[Talent]int, p Profile) (perCast, cost, inRat
 }
 
 // drinkSec is the seconds per pull spent drinking for a pull that needs `need` healing. Unclamped,
-// so spare mana counts as shorter drinks later.
-func drinkSec(sh restoSheet, t map[Talent]int, p Profile, need float64) float64 {
+// so spare mana counts as shorter drinks later, at surplusRate (the real sheet's drinking rate: a
+// perturbed sheet's would let more Spirit shrink the credit).
+func drinkSec(sh restoSheet, t map[Talent]int, p Profile, need, surplusRate float64) float64 {
 	perCast, C, inRate, fNorm := pullParts(sh, t, p)
 	rate := waterRate(sh.Level) + spiritRegen(sh.Spirit) + sh.MP5/5
 	def := need/perCast*C - inRate*p.PullSec - p.GapSec*(spiritRegen(sh.Spirit)+sh.MP5/5)
 	uses := (p.PullSec + p.GapSec + math.Max(def/rate, 0)) / 360 // Innervate as its cooldown allows
-	return (def - innervateMana(sh, fNorm, uses)) / rate
+	net := def - innervateMana(sh, fNorm, uses)
+	if net < 0 {
+		return net / surplusRate
+	}
+	return net / rate
 }
+
+// innervateUses is the share of an Innervate a pull of secs gets: its 6 min cooldown runs through
+// the pull and the time to the next one.
+func innervateUses(p Profile, secs float64) float64 { return math.Min(1, (secs+p.GapSec)/360) }
 
 // pullHealing is the useful healing over the profile's pulls: each pull casts as often as the profile
 // says until the bar (with one Innervate) runs dry.
@@ -124,7 +133,7 @@ func pullHealing(sh restoSheet, t map[Talent]int, p Profile) float64 {
 	perCast, C, inRate, fNorm := pullParts(sh, t, p)
 	var h float64
 	for _, secs := range p.PullSecs {
-		mana := sh.MaxMana + inRate*secs + innervateMana(sh, fNorm, 1)
+		mana := sh.MaxMana + inRate*secs + innervateMana(sh, fNorm, innervateUses(p, secs))
 		h += math.Min(p.CPM*secs/60, mana/C) * perCast
 	}
 	return h
@@ -137,7 +146,7 @@ func manaLasts(sh restoSheet, t map[Talent]int, p Profile) float64 {
 	if net <= 0 {
 		return -1
 	}
-	return (sh.MaxMana + innervateMana(sh, fNorm, 1)) / net
+	return (sh.MaxMana + innervateMana(sh, fNorm, innervateUses(p, p.PullSecs[len(p.PullSecs)-1]))) / net
 }
 
 // ComputeResto works out the weights for a sheet and a profile. It fails on a level outside 10–60
@@ -164,7 +173,8 @@ func ComputeResto(in RestoInputs, p Profile) (RestoWeights, error) {
 	}
 	// gain is what a sheet is worth, higher is better.
 	need := p.CPM * p.PullSec / 60 * E // drink: the healing a pull needs, fixed at the real sheet
-	gain := func(s restoSheet) float64 { return -drinkSec(s, t, p, need) }
+	surplusRate := waterRate(L) + spiritRegen(sh.Spirit) + sh.MP5/5
+	gain := func(s restoSheet) float64 { return -drinkSec(s, t, p, need, surplusRate) }
 	if p.Mode == "throughput" {
 		gain = func(s restoSheet) float64 { return pullHealing(s, t, p) }
 	}
@@ -203,7 +213,7 @@ func ComputeResto(in RestoInputs, p Profile) (RestoWeights, error) {
 		w.ManaLastsSec = manaLasts(sh, t, p)
 		scale = 10 * 100 / gain(sh) // % more healing per +10
 	} else {
-		w.DrinkSec = drinkSec(sh, t, p, need)
+		w.DrinkSec = drinkSec(sh, t, p, need, surplusRate)
 	}
 	for k, v := range slope {
 		if k == "crit" {

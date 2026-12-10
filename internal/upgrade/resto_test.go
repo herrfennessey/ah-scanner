@@ -134,3 +134,29 @@ func TestPreRaidShoulders(t *testing.T) {
 		t.Errorf("Spirit %.2f: Living Shoulders %.1f beat Mooncloth %.1f", w.Spirit, living, mooncloth)
 	}
 }
+
+// Innervate's 6 min cooldown runs through the pull and the time between pulls: a 30 s pull with 60 s
+// between gets a quarter of one, not a whole one (review finding).
+func TestThroughputInnervateOnCooldown(t *testing.T) {
+	in := preRaidInputs()
+	p := RestoProfiles["dungeon60"]
+	p.PullSecs, p.GapSec, p.CPM = []float64{30}, 60, 1000 // mana-limited
+	sh := restoSheet{Level: 60, Int: in.Int, Spirit: in.Spirit, HP: in.HP, MP5: in.MP5, CritPct: in.CritPct, MaxMana: 4864}
+	perCast, C, inRate, fNorm := pullParts(sh, in.Talents, p)
+	want := (sh.MaxMana + inRate*30 + innervateMana(sh, fNorm, 0.25)) / C * perCast
+	near(t, "healing", pullHealing(sh, in.Talents, p), want, 1e-6)
+}
+
+// Spare mana is credited at the real sheet's drinking rate, so more Spirit never shrinks the credit
+// (review finding: Spirit went negative at low levels with large surplus).
+func TestSurplusSpiritPositiveLowLevel(t *testing.T) {
+	for _, l := range []int{10, 20, 27} {
+		x := float64(l)
+		in := RestoInputs{Level: l, Int: 4 * x, Spirit: 4 * x, HP: x, MP5: 2000, CritPct: 5, Talents: DefaultTalents(l)}
+		w, err := ComputeResto(in, RestoProfileFor(l))
+		if err != nil {
+			t.Fatal(err)
+		}
+		positive(t, "L"+itoa(l)+" surplus", w)
+	}
+}
