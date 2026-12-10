@@ -449,3 +449,29 @@ func TestAddonEndpoint(t *testing.T) {
 		t.Fatalf("status %d, type %q, body %q", res.StatusCode, res.Header.Get("Content-Type"), body)
 	}
 }
+
+func TestTalentNamesIncludeNewResto(t *testing.T) {
+	for name, want := range map[string]upgrade.Talent{"Genesis": upgrade.Genesis, "Nature's Splendor": upgrade.Splendor,
+		"Nature's Majesty": upgrade.Majesty, "Moonglow": upgrade.Moonglow, "Nature's Focus": upgrade.NaturesFocus} {
+		if talentByName[name] != want {
+			t.Errorf("%q maps to %q, want %q", name, talentByName[name], want)
+		}
+	}
+}
+
+// The Restoration profile follows the character's level, whatever the Content selector says.
+func TestRestoProfileFollowsLevel(t *testing.T) {
+	char := func(level int) *character {
+		return &character{Level: level, Stats: map[string]float64{"intellect": 260, "spirit": 280, "spell_crit": 15, "power": 4800},
+			Equipped: map[string][]upgrade.Item{"SHOULDER": {{Stats: map[string]float64{"SPELL_HEALING_DONE": 37}}}}}
+	}
+	for level, want := range map[int]string{60: "dungeon60", 45: "leveling"} {
+		m, err := restoModel(char(level))
+		if err != nil {
+			t.Fatalf("L%d: %v", level, err)
+		}
+		if m.Profile.Key != want {
+			t.Errorf("L%d: profile %q, want %q", level, m.Profile.Key, want)
+		}
+	}
+}

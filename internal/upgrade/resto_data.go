@@ -26,35 +26,6 @@ const (
 	HT       Spell = "ht"
 )
 
-// restoOrder is the order spells are summed in (it matters only for float rounding).
-var restoOrder = []Spell{Rejuv, Regrowth, HT}
-
-type spellRank struct {
-	learn      int
-	mana, base float64
-	coef       float64
-}
-
-type spellData struct {
-	hot    bool
-	direct float64 // share of the heal that lands directly (Regrowth 43%, assumed)
-	ranks  []spellRank
-}
-
-// restoSpells: ranks as [learn level, mana, base heal, coefficient] (RankedBoost; the client's
-// SpellEffect agrees on mana and coefficients, its average base heals are within ~2%).
-var restoSpells = map[Spell]spellData{
-	Rejuv: {hot: true, ranks: []spellRank{{4, 25, 32, .8}, {10, 40, 48, .8}, {16, 75, 92, .8}, {22, 105, 128, .8},
-		{28, 135, 168, .8}, {34, 160, 204, .8}, {40, 195, 284, .8}, {46, 235, 376, .8}, {52, 280, 496, .8},
-		{58, 335, 644, .8}, {60, 360, 776, .8}}},
-	Regrowth: {hot: true, direct: 0.43, ranks: []spellRank{{12, 70, 187, .783}, {18, 125, 331, .783},
-		{24, 170, 475, .783}, {30, 210, 623, .783}, {36, 250, 779, .783}, {42, 305, 1004, .783},
-		{48, 370, 1288, .783}, {54, 445, 1638, .783}, {60, 525, 2015, .783}}},
-	HT: {ranks: []spellRank{{1, 25, 47, .429}, {8, 55, 107, .571}, {14, 110, 211, .714}, {20, 190, 376, .857},
-		{26, 280, 564, 1}, {32, 350, 727, 1}, {38, 425, 921, 1}, {44, 520, 1199, 1}, {50, 630, 1546, 1},
-		{56, 755, 1946, 1}, {60, 840, 2332, 1}}},
-}
-
 // Talent names, as in the Maxroll 11/0/40 levelling order.
 type Talent string
 

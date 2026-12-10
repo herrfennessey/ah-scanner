@@ -5,59 +5,218 @@ import (
 	"math"
 )
 
-// The Restoration model turns a character sheet and a content profile into per-point gear
-// weights relative to +1 healing power, over one mana bar (T seconds of combat between drinks).
-// Two regimes are blended by Pressure: throughput (you finish with mana to spare: only bigger
-// casts count) and mana-limited (total healing = total mana × healing per mana). Port of the
-// spec's model.js; TestRestoVectors pins it to the spec's test vectors.
+// The Restoration model weighs gear one of two ways, by profile (the user's choice, 2026-12-10):
+//
+//   - "drink" (levelling dungeons): by the drinking it saves. A pull needs a fixed amount of healing
+//     (the profile's casts a minute at the character's real sheet); a better sheet heals it in fewer
+//     casts (healing power, crit, Bloom) or gets more mana back during the pull, the gap after it and
+//     the drink (Spirit, MP5, Innervate). What's still missing is drunk at the level's water.
+//   - "throughput" (dungeons at 60, where drinking between pulls is expected): by the healing a pull
+//     gets out of the druid, min(casts there's time for, casts the mana pays for) × useful healing
+//     per cast, summed over pulls of several lengths. Mana stats count once a pull runs the bar dry.
+//
+// Each weight is what a gear point gains over what +1 healing power gains.
 
-// RestoInputs is the character sheet and content profile. Spec §2 lists the defaults.
+// Profile is a kind of dungeon. Mix is shares of casts (Wild Growth is only cast on Clearcasting,
+// so it's never in it). Everything here is an assumption, not a game fact: see RestoProfiles.
+type Profile struct {
+	Key, Name string
+	Mode      string    // "drink" or "throughput"
+	PullSec   float64   // drink: combat seconds per pull
+	GapSec    float64   // drink: seconds between pulls (walking, looting), not drinking
+	PullSecs  []float64 // throughput: the pull lengths summed over
+	CPM       float64   // casts a minute a pull calls for (drink) or the druid keeps up (throughput)
+	Mix       map[Spell]float64
+	WGTargets float64 // players a free Wild Growth heals usefully
+	FSR       float64 // share of a pull spent inside the five-second rule
+	BloomEff  float64 // share of Bloom healing that lands on missing health
+	Useful    float64 // share of spell healing that does (overheal is the rest)
+}
+
+// RestoProfiles: levelling dungeons never run the druid out of mana (the user's report, 2026-12-10).
+// At 60, pulls run 30 s to 3 min, evenly, at a cast every 5 s: steady dungeon healing whose longest
+// pulls run the bar dry. The weights at 60 hang on these two numbers (at 20 casts a minute Spirit
+// reads 3.7, at 12 it reads 1.1 on a pre-raid sheet); 12 lands Spirit and MP5 near SixtySim's
+// 2-minute weights. All of it is round assumptions, not game facts.
+var RestoProfiles = map[string]Profile{
+	"leveling": {Key: "leveling", Name: "Levelling dungeons", Mode: "drink", PullSec: 30, GapSec: 25, CPM: 8,
+		Mix: map[Spell]float64{Rejuv: 45, Regrowth: 40, SwiftmendSpell: 15}, WGTargets: 3, FSR: 0.7,
+		BloomEff: 0.5, Useful: 0.8},
+	"dungeon60": {Key: "dungeon60", Name: "Dungeons at 60", Mode: "throughput", PullSecs: []float64{30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180},
+		CPM: 12, Mix: map[Spell]float64{Rejuv: 40, Regrowth: 45, SwiftmendSpell: 15}, WGTargets: 3.5, FSR: 0.9,
+		BloomEff: 0.5, Useful: 0.8},
+}
+
+// RestoProfileFor is the profile for a character's level.
+func RestoProfileFor(level int) Profile {
+	if level >= 60 {
+		return RestoProfiles["dungeon60"]
+	}
+	return RestoProfiles["leveling"]
+}
+
+// RestoInputs is the character sheet (totals after talents and buffs) and its talents.
 type RestoInputs struct {
 	Level                int
-	Int, Spirit, HP, MP5 float64 // sheet totals after talents and buffs
+	Int, Spirit, HP, MP5 float64
 	CritPct              float64 // sheet spell crit %
-	ManaOverride         float64 // max mana from the sheet; 0 = calculate it
-	T                    float64 // combat seconds per mana bar
-	Pressure             float64 // 0–1: how often the fight ends because you went OOM
-	FSR                  float64 // share of combat inside the five-second rule
-	InnervateOn          bool
-	InnCount             float64 // self-Innervates per bar
-	Mix                  map[Spell]float64
-	Rank                 map[Spell]int // rank index; -1 or missing = highest learned
+	ManaOverride         float64 // max mana from the sheet; below base mana = calculate it
 	Talents              map[Talent]int
-	SpiCoef, RegenBase   float64 // mana/s per Spirit outside the FSR; constant mana/s
-	BloomEff             float64 // share of Bloom that isn't overheal
-	BloomGoN             bool    // Gift of Nature applies to Bloom
 }
 
-// Profile is a content preset: combat seconds per bar, pressure, FSR, Innervates per bar.
-type Profile struct {
-	Name                  string
-	T, Pressure, FSR, Inn float64
-}
-
-// RestoProfiles are the spec's defaults per content type.
-var RestoProfiles = map[string]Profile{
-	"dungeon":  {"Dungeon", 180, 0.7, 0.8, 1},
-	"questing": {"Questing", 60, 0.2, 0.6, 0},
-	"boss":     {"Boss", 300, 1.0, 0.9, 1},
-}
-
-// DefaultRestoInputs fills everything but the sheet for a level and profile.
-func DefaultRestoInputs(level int, p Profile) RestoInputs {
-	return RestoInputs{Level: level, CritPct: 5, T: p.T, Pressure: p.Pressure, FSR: p.FSR,
-		InnervateOn: p.Inn > 0, InnCount: p.Inn, Mix: map[Spell]float64{Rejuv: 50, Regrowth: 30, HT: 20},
-		Talents: DefaultTalents(level), SpiCoef: 0.1, RegenBase: 7.5, BloomEff: 1, BloomGoN: true}
-}
-
-// RestoWeights are per gear point, relative to +1 healing power. Parts explains Int and Spirit.
+// RestoWeights are per gear point relative to +1 healing power (Crit per 1%). DrinkSec (drink) is the
+// seconds per pull spent drinking now (negative: mana to spare). ManaLastsSec (throughput) is how long
+// the bar lasts at the profile's cast rate, Innervate included; -1 = it never runs out. Per10 is what
+// +10 gear points ("crit": +1%) gain: seconds of drinking saved per pull (drink) or % more healing
+// over the pulls (throughput).
 type RestoWeights struct {
-	HP, Spirit, MP5, Int, Crit float64            // Crit is per 1% crit
-	Parts                      map[string]float64 // intCrit, intMana, spiBloom, spiRegen, spiInn
-	M, MaxMana, HPM            float64
+	HP, Spirit, MP5, Int, Crit float64
+	DrinkSec, ManaLastsSec     float64
+	MaxMana                    float64
+	Per10                      map[string]float64
 }
 
-// DefaultTalents is the talents bought by a level in the Maxroll levelling order.
+// mixMeans is the mix's useful healing per paid cast (Bloom included), its mean cost and its
+// Clearcasting procs per cast (Omen of Clarity: 2 a minute rolled at the cast time, EV-0020).
+func mixMeans(sh restoSheet, t map[Talent]int, p Profile) (heal, mana, procs float64) {
+	var sum float64
+	for s, w := range p.Mix {
+		c := castOf(s, sh, t, p.WGTargets)
+		if w <= 0 || s == WildGrowthSpell || c.Mana == 0 {
+			continue
+		}
+		sum += w
+		heal += w * (p.Useful*c.Heal + p.BloomEff*c.Bloom)
+		mana += w * c.Mana
+		procs += w * 2 * c.CastSec / 60
+	}
+	if sum == 0 {
+		return 0, 0, 0
+	}
+	return heal / sum, mana / sum, procs / sum
+}
+
+// pullParts are a sheet's per-pull rates: useful healing per paid cast with its free Clearcasting
+// casts folded in, mean cost, mana/s back while healing, and the share of Spirit regen kept.
+func pullParts(sh restoSheet, t map[Talent]int, p Profile) (perCast, cost, inRate, fNorm float64) {
+	E, C, q := mixMeans(sh, t, p)
+	free := E // a Clearcasting proc pays for a cast of the mix, or a Wild Growth once talented
+	if wg := castOf(WildGrowthSpell, sh, t, p.WGTargets); wg.Heal > 0 {
+		free = p.Useful * wg.Heal
+	}
+	fNorm = p.FSR*reflectionShare[min(max(t[Reflection], 0), 3)] + (1 - p.FSR)
+	return E + q*free, C, spiritRegen(sh.Spirit)*fNorm + sh.MP5/5, fNorm
+}
+
+// drinkSec is the seconds per pull spent drinking for a pull that needs `need` healing. Unclamped,
+// so spare mana counts as shorter drinks later.
+func drinkSec(sh restoSheet, t map[Talent]int, p Profile, need float64) float64 {
+	perCast, C, inRate, fNorm := pullParts(sh, t, p)
+	rate := waterRate(sh.Level) + spiritRegen(sh.Spirit) + sh.MP5/5
+	def := need/perCast*C - inRate*p.PullSec - p.GapSec*(spiritRegen(sh.Spirit)+sh.MP5/5)
+	uses := (p.PullSec + p.GapSec + math.Max(def/rate, 0)) / 360 // Innervate as its cooldown allows
+	return (def - innervateMana(sh, fNorm, uses)) / rate
+}
+
+// pullHealing is the useful healing over the profile's pulls: each pull casts as often as the profile
+// says until the bar (with one Innervate) runs dry.
+func pullHealing(sh restoSheet, t map[Talent]int, p Profile) float64 {
+	perCast, C, inRate, fNorm := pullParts(sh, t, p)
+	var h float64
+	for _, secs := range p.PullSecs {
+		mana := sh.MaxMana + inRate*secs + innervateMana(sh, fNorm, 1)
+		h += math.Min(p.CPM*secs/60, mana/C) * perCast
+	}
+	return h
+}
+
+// manaLasts is how long the bar lasts at the profile's cast rate; -1 if it never runs out.
+func manaLasts(sh restoSheet, t map[Talent]int, p Profile) float64 {
+	_, C, inRate, fNorm := pullParts(sh, t, p)
+	net := p.CPM/60*C - inRate
+	if net <= 0 {
+		return -1
+	}
+	return (sh.MaxMana + innervateMana(sh, fNorm, 1)) / net
+}
+
+// ComputeResto works out the weights for a sheet and a profile. It fails on a level outside 10–60
+// or a mix with no learned heal.
+func ComputeResto(in RestoInputs, p Profile) (RestoWeights, error) {
+	L := in.Level
+	if L < 10 || L > 60 {
+		return RestoWeights{}, errors.New("level must be 10–60")
+	}
+	t := in.Talents
+	if t == nil {
+		t = DefaultTalents(L)
+	}
+	maxMana := in.ManaOverride
+	// Max mana is never below base mana: a smaller sheet value isn't a mana pool (missing, or the
+	// energy or rage of a form), so calculate it instead.
+	if maxMana < restoBaseMana[L] {
+		maxMana = restoBaseMana[L] + math.Min(in.Int, 20) + 15*math.Max(in.Int-20, 0)
+	}
+	sh := restoSheet{Level: L, Int: in.Int, Spirit: in.Spirit, HP: in.HP, MP5: in.MP5, CritPct: in.CritPct, MaxMana: maxMana}
+	E, _, _ := mixMeans(sh, t, p)
+	if E <= 0 {
+		return RestoWeights{}, errors.New("no learned heal in the mix")
+	}
+	// gain is what a sheet is worth, higher is better.
+	need := p.CPM * p.PullSec / 60 * E // drink: the healing a pull needs, fixed at the real sheet
+	gain := func(s restoSheet) float64 { return -drinkSec(s, t, p, need) }
+	if p.Mode == "throughput" {
+		gain = func(s restoSheet) float64 { return pullHealing(s, t, p) }
+	}
+
+	// Gear points to the sheet: Heart of the Wild and Living Spirit multiply gear Intellect and Spirit.
+	gInt, gSpi := 1+0.02*float64(t[HotW]), 1+0.05*float64(t[LivingSpirit])
+	bump := map[string]func(s *restoSheet, d float64){
+		"hp":     func(s *restoSheet, d float64) { s.HP += d },
+		"mp5":    func(s *restoSheet, d float64) { s.MP5 += d },
+		"spirit": func(s *restoSheet, d float64) { s.Spirit += d * gSpi },
+		"int": func(s *restoSheet, d float64) {
+			s.Int += d * gInt
+			s.MaxMana += 15 * d * gInt
+			s.CritPct += d * gInt / restoIPC[L]
+		},
+		"crit": func(s *restoSheet, d float64) { s.CritPct += d },
+	}
+	slope := map[string]float64{} // gain per point (crit: per 1%), by central differences
+	for k, f := range bump {
+		d := 1.0
+		if k == "crit" {
+			d = 0.1
+		}
+		lo, hi := sh, sh
+		f(&lo, -d)
+		f(&hi, d)
+		slope[k] = (gain(hi) - gain(lo)) / (2 * d)
+	}
+	if slope["hp"] <= 0 {
+		return RestoWeights{}, errors.New("healing power gains nothing on this sheet")
+	}
+	w := RestoWeights{HP: 1, Spirit: slope["spirit"] / slope["hp"], MP5: slope["mp5"] / slope["hp"],
+		Int: slope["int"] / slope["hp"], Crit: slope["crit"] / slope["hp"], MaxMana: maxMana, Per10: map[string]float64{}}
+	scale := 10.0 // drink: seconds saved per +10
+	if p.Mode == "throughput" {
+		w.ManaLastsSec = manaLasts(sh, t, p)
+		scale = 10 * 100 / gain(sh) // % more healing per +10
+	} else {
+		w.DrinkSec = drinkSec(sh, t, p, need)
+	}
+	for k, v := range slope {
+		if k == "crit" {
+			w.Per10[k] = v * scale / 10
+		} else {
+			w.Per10[k] = v * scale
+		}
+	}
+	return w, nil
+}
+
+// DefaultTalents is the talents a druid of this level has on the default levelling path, for a
+// character without Restoration talents on the armory.
 func DefaultTalents(level int) map[Talent]int {
 	t := map[Talent]int{}
 	for k, levels := range restoTalentOrder {
@@ -68,128 +227,4 @@ func DefaultTalents(level int) map[Talent]int {
 		}
 	}
 	return t
-}
-
-func maxRank(s Spell, level int) int {
-	i := -1
-	for j, r := range restoSpells[s].ranks {
-		if r.learn <= level {
-			i = j
-		}
-	}
-	return i
-}
-
-// ComputeResto runs the model. It fails on a level outside 10–60 or a spell mix summing to 0.
-func ComputeResto(in RestoInputs) (RestoWeights, error) {
-	L := in.Level
-	if L < 10 || L > 60 {
-		return RestoWeights{}, errors.New("level must be 10–60")
-	}
-	t := in.Talents
-	if t == nil {
-		t = DefaultTalents(L)
-	}
-	hotw, ls, gon := 0.02*float64(t[HotW]), 0.05*float64(t[LivingSpirit]), 0.02*float64(t[GoN])
-	refl := reflectionShare[min(max(t[Reflection], 0), 3)]
-
-	maxMana := in.ManaOverride
-	// Max mana is never below base mana: a smaller sheet value isn't a mana pool (missing, or
-	// the energy or rage of a form), so calculate it instead.
-	if maxMana < restoBaseMana[L] {
-		maxMana = restoBaseMana[L] + math.Min(in.Int, 20) + 15*math.Max(in.Int-20, 0)
-	}
-	regenOut := in.RegenBase + in.SpiCoef*in.Spirit // mana/s outside the FSR
-	fNorm := (1 - in.FSR) + in.FSR*refl             // share of Spirit regen you actually get
-	effRegen := regenOut*fNorm + in.MP5/5
-	innOn := in.InnervateOn && L >= 40
-	M := maxMana + effRegen*in.T
-	if innOn {
-		M += 20 * regenOut * (5 - fNorm) * in.InnCount
-	}
-
-	var sum float64
-	for _, s := range restoOrder {
-		if in.Mix[s] > 0 {
-			sum += in.Mix[s]
-		}
-	}
-	if sum <= 0 {
-		return RestoWeights{}, errors.New("the spell mix sums to 0")
-	}
-	crit := in.CritPct / 100
-	var HPM, dHP, dCrit, dBloom float64
-	for _, s := range restoOrder {
-		share := in.Mix[s] / sum
-		if !(share > 0) {
-			continue
-		}
-		sp := restoSpells[s]
-		ri, ok := in.Rank[s]
-		if !ok || ri < 0 {
-			ri = maxRank(s, L)
-		}
-		if ri < 0 || ri >= len(sp.ranks) {
-			continue
-		}
-		r := sp.ranks[ri]
-		coef, mana := r.coef, r.mana
-		if r.learn < 20 {
-			coef *= 1 - float64(20-r.learn)*0.0375
-		}
-		if s == HT {
-			mana *= 1 - 0.02*float64(t[Tranq])
-		}
-		mult := 1 + gon
-		if s == Rejuv {
-			mult *= 1 + 0.05*float64(t[ImpRejuv])
-		}
-		critMult := 1 + 0.5*crit
-		critChance := crit
-		if s == Regrowth {
-			critChance += 0.1 * float64(t[ImpRegrowth])
-			critMult = 1 + 0.5*(sp.direct*math.Min(1, critChance)+(1-sp.direct)*crit)
-		}
-		nc := (r.base + coef*in.HP) * mult // non-crit heal
-		H := nc * critMult
-		var bloom float64
-		if t[Bloom] > 0 && sp.hot {
-			bloom = in.BloomEff
-			if in.BloomGoN {
-				bloom *= 1 + gon
-			}
-		}
-		HPM += share * (H + bloom*in.Spirit) / mana
-		dHP += share * coef * mult * critMult / mana
-		critable := nc
-		if s == Regrowth { // full crit gain unless the direct part is already at 100% (as model.js)
-			critable = nc * (1 - sp.direct)
-			if critChance < 1 {
-				critable += nc * sp.direct
-			}
-		}
-		dCrit += share * 0.005 * critable / mana // per +1% crit; crits heal 150%
-		dBloom += share * bloom / mana
-	}
-	if dHP <= 0 {
-		return RestoWeights{}, errors.New("no learned spell in the mix")
-	}
-
-	gInt, gSpi, p := 1+hotw, 1+ls, in.Pressure
-	manaPart := HPM / (M * dHP) // healing value of 1 mana, in healing-power units
-	w := RestoWeights{HP: 1, Crit: dCrit / dHP, M: M, MaxMana: maxMana, HPM: HPM}
-	intCrit := gInt / restoIPC[L] * w.Crit
-	intMana := 15 * gInt * manaPart
-	spiBloom := gSpi * dBloom / dHP
-	spiRegen := gSpi * in.SpiCoef * fNorm * in.T * manaPart
-	var spiInn float64
-	if innOn {
-		spiInn = gSpi * in.SpiCoef * (5 - fNorm) * 20 * in.InnCount * manaPart
-	}
-	w.Int = intCrit + p*intMana
-	w.Spirit = spiBloom + p*(spiRegen+spiInn)
-	w.MP5 = p * (in.T / 5) * manaPart
-	w.Parts = map[string]float64{"intCrit": intCrit, "intMana": p * intMana, "spiBloom": spiBloom,
-		"spiRegen": p * spiRegen, "spiInn": p * spiInn}
-	return w, nil
 }
