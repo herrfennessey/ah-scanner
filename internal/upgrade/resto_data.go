@@ -70,15 +70,66 @@ const (
 	Reflection   Talent = "reflection"
 	ImpRegrowth  Talent = "impregrowth"
 	WildGrowth   Talent = "wg"
-	Tranq        Talent = "tranq"
+	Tranq        Talent = "tranq" // Tranquil Spirit
+	Genesis      Talent = "genesis"
+	Splendor     Talent = "splendor" // Nature's Splendor
+	// No effect on the heals modelled, mapped so an armory build reads in full: Nature's Majesty's crit
+	// is already on the sheet, Moonglow cuts no heal's cost (EV-0274), Nature's Focus is pushback.
+	Majesty      Talent = "majesty"
+	Moonglow     Talent = "moonglow"
+	NaturesFocus Talent = "naturesfocus"
 )
 
-// restoTalentOrder: the level each talent point lands at (Maxroll 11/0/40, via timesaver.gg).
+// restoTalentOrder: the level each talent point lands at, the OXM 11/0/40 levelling path (the
+// guide the user pasted on 2026-12-10). Only the build without armory talents uses it.
 var restoTalentOrder = map[Talent][]int{
-	HotW: {10, 11, 12, 13, 14}, Naturalist: {15, 16, 17, 18, 19}, Bloom: {20}, GoN: {21, 22, 23, 24, 29},
-	Swiftmend: {25}, ImpRejuv: {26, 27, 28}, LivingSpirit: {30, 31, 32}, NS: {33}, Reflection: {34, 35, 36},
-	ImpRegrowth: {37, 38, 39, 52, 53}, WildGrowth: {40}, Tranq: {56, 57, 58, 59, 60},
+	HotW: {10, 11, 12, 13, 14}, Naturalist: {15, 16, 17, 18, 19}, Bloom: {20}, GoN: {21, 22, 23, 24, 26},
+	Swiftmend: {25}, Reflection: {27, 28, 29}, NS: {30}, ImpRejuv: {31, 32, 33}, LivingSpirit: {34, 35, 36},
+	ImpRegrowth: {37, 38, 39, 41, 42}, WildGrowth: {40}, Genesis: {43, 44, 45, 46, 47}, Majesty: {48, 49},
+	Moonglow: {50, 51, 52}, Splendor: {53}, NaturesFocus: {54, 55, 56, 57, 58}, Tranq: {59, 60},
 }
 
-// reflectionShare is Spirit regen kept while casting per Reflection rank (Kami Labs).
+// reflectionShare is Spirit regen kept while casting per Reflection rank (client: 17/33/50).
 var reflectionShare = [4]float64{0, .17, .33, .50}
+
+// The heals the drink-time model casts (resto_heal.go). Swiftmend and Wild Growth are also talents,
+// so their spell names carry a suffix.
+const (
+	SwiftmendSpell  Spell = "swiftmend"
+	WildGrowthSpell Spell = "wg"
+)
+
+// healRank is one rank from the Forever client's spell tables (as extracted by wowsims/forever,
+// sim/core/spelldata/spells_auto_gen.go): the level it's learned at, its mana cost, its direct heal
+// base and coefficient, its periodic tick base and coefficient. A book rank (AQ) isn't trained.
+type healRank struct {
+	learn                                    int
+	mana, direct, directCoef, tick, tickCoef float64
+	book                                     bool
+}
+
+// healSpell: ticks is the HoT's tick count without Nature's Splendor (3 s ticks: 12 s Rejuvenation,
+// 21 s Regrowth; Splendor makes them 5 and 9, EV-0274). Wild Growth ticks 7 times a second apart.
+type healSpell struct {
+	ticks int
+	ranks []healRank
+}
+
+// healSpells' level-60 values match EV-0274's combat-log fits; Healing Touch Rank 10's direct base is
+// that fit's mean at 60 (1788–2105), the client's base being its level-56 value.
+var healSpells = map[Spell]healSpell{
+	Rejuv: {ticks: 4, ranks: []healRank{{4, 25, 0, 0, 8, .2, false}, {10, 40, 0, 0, 12, .2, false},
+		{16, 75, 0, 0, 23, .2, false}, {22, 105, 0, 0, 32, .2, false}, {28, 135, 0, 0, 42, .2, false},
+		{34, 160, 0, 0, 51, .2, false}, {40, 195, 0, 0, 71, .2, false}, {46, 235, 0, 0, 94, .2, false},
+		{52, 280, 0, 0, 124, .2, false}, {58, 335, 0, 0, 161, .2, false}, {60, 360, 0, 0, 194, .2, true}}},
+	Regrowth: {ticks: 7, ranks: []healRank{{12, 70, 87, .286, 13, .071, false}, {18, 125, 164, .286, 22, .071, false},
+		{24, 170, 235, .286, 32, .071, false}, {30, 210, 311, .286, 42, .071, false}, {36, 250, 394, .286, 52, .071, false},
+		{42, 305, 504, .286, 68, .071, false}, {48, 370, 645, .286, 88, .071, false}, {54, 445, 817, .286, 113, .071, false},
+		{60, 525, 1021, .286, 142, .071, false}}},
+	HT: {ranks: []healRank{{1, 25, 44, .429, 0, 0, false}, {8, 55, 100, .571, 0, 0, false}, {14, 110, 201, .714, 0, 0, false},
+		{20, 190, 362, .857, 0, 0, false}, {26, 280, 546, 1, 0, 0, false}, {32, 350, 707, 1, 0, 0, false},
+		{38, 425, 898, 1, 0, 0, false}, {44, 520, 1173, 1, 0, 0, false}, {50, 630, 1516, 1, 0, 0, false},
+		{56, 755, 1946, 1, 0, 0, false}, {60, 840, 2332, 1, 0, 0, true}}},
+	WildGrowthSpell: {ticks: 7, ranks: []healRank{{40, 550, 0, 0, 40, .066, false}, {50, 755, 0, 0, 60, .066, false},
+		{60, 1050, 0, 0, 97, .066, false}}},
+}
