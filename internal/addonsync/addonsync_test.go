@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -40,7 +41,7 @@ func TestSyncReplacesDataOnlyWithACompleteFile(t *testing.T) {
 	srv := serve(t, &body)
 	ctx, data := context.Background(), filepath.Join(addons, DataAddon, "Data.lua")
 
-	if _, err := Sync(ctx, srv.Client(), srv.URL, addons); err != nil {
+	if _, err := Sync(ctx, HTTPFetch(srv.Client()), srv.URL, addons); err != nil {
 		t.Fatalf("good file: %v", err)
 	}
 	if got := read(t, data); got != body {
@@ -48,7 +49,7 @@ func TestSyncReplacesDataOnlyWithACompleteFile(t *testing.T) {
 	}
 	for name, bad := range map[string]string{"truncated": "AHC_DATA = {\nv=2,\n", "empty": ""} {
 		body = bad
-		if _, err := Sync(ctx, srv.Client(), srv.URL, addons); err == nil {
+		if _, err := Sync(ctx, HTTPFetch(srv.Client()), srv.URL, addons); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 		if got := read(t, data); got != "AHC_DATA = {\nv=1,\n}\n" {
@@ -56,7 +57,7 @@ func TestSyncReplacesDataOnlyWithACompleteFile(t *testing.T) {
 		}
 	}
 	srv.Close()
-	if _, err := Sync(ctx, http.DefaultClient, srv.URL, addons); err == nil {
+	if _, err := Sync(ctx, HTTPFetch(http.DefaultClient), srv.URL, addons); err == nil {
 		t.Error("server down: no error")
 	}
 	entries, _ := os.ReadDir(filepath.Join(addons, DataAddon))
@@ -84,7 +85,7 @@ func TestSyncFollowsTheInstalledInterface(t *testing.T) {
 func TestSyncNeedsTheAddOnsFolder(t *testing.T) {
 	body := "AHC_DATA = {\n}\n"
 	srv := serve(t, &body)
-	if _, err := Sync(context.Background(), srv.Client(), srv.URL, filepath.Join(t.TempDir(), "nope")); err == nil {
+	if _, err := Sync(context.Background(), HTTPFetch(srv.Client()), srv.URL, filepath.Join(t.TempDir(), "nope")); err == nil {
 		t.Error("synced into a missing AddOns folder")
 	}
 }
@@ -166,5 +167,29 @@ func TestStableExeRefusesGoRun(t *testing.T) {
 	}
 	if err := StableExe("/Users/me/go/bin/ahc"); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestSyncWithCurl(t *testing.T) {
+	curl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Skip("no curl")
+	}
+	addons := t.TempDir()
+	body := "AHC_DATA = {\nv=1,\n}\n"
+	srv := serve(t, &body)
+	ctx := context.Background()
+	if _, err := Sync(ctx, CurlFetch(curl), srv.URL, addons); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(addons, DataAddon, "Data.lua")); got != body {
+		t.Fatalf("got %q", got)
+	}
+	if _, err := Sync(ctx, CurlFetch(curl), srv.URL+"/nope", addons); err == nil {
+		t.Error("a 404 synced") // -f: an HTTP error is a curl error, not a body
+	}
+	body = "AHC_DATA = {\n"
+	if _, err := Sync(ctx, CurlFetch(curl), srv.URL, addons); err == nil {
+		t.Error("a truncated file synced")
 	}
 }

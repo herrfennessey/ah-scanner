@@ -405,8 +405,13 @@ ahc addon install -url http://<nuc>:4653
 
 That installs `AHC` (a copy of the code in the binary) and `AHC_Data`, syncs once, and on macOS
 installs a LaunchAgent (`~/Library/LaunchAgents/com.ahc.addon-sync.plist`) that syncs at login and
-every 15 minutes, logging to `~/Library/Logs/ahc-addon-sync.log`. A sync only replaces `Data.lua`
-with a complete download that parses (with `luac`, if installed), so a failed sync keeps the old data.
+every 15 minutes, logging to `~/Library/Logs/ahc-addon-sync.log`. On macOS the download goes
+through `/usr/bin/curl`: from a LaunchAgent, Local Network privacy blocks the Go binary from the
+NUC (`no route to host`) unless it holds the Local Network privilege, which follows the code
+signature and so can't stay with an ad hoc signed binary that changes every build
+([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy));
+Apple's curl isn't blocked. A sync only replaces `Data.lua` with a complete download that parses
+(with `luac`, if installed), so a failed sync keeps the old data.
 Restart the client fully the first time and whenever `AHC.toc` changes; `/reload` after that.
 
 - `ahc addon sync` syncs by hand; `ahc addon uninstall` removes the LaunchAgent.

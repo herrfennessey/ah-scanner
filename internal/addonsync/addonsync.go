@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,27 +42,55 @@ func DefaultAddOnsDir(goos string) string {
 	return ""
 }
 
+// Fetch downloads url's body.
+type Fetch func(ctx context.Context, url string) ([]byte, error)
+
+// HTTPFetch downloads with Go's own HTTP client.
+func HTTPFetch(client *http.Client) Fetch {
+	return func(ctx context.Context, url string) ([]byte, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil, errors.New(resp.Status)
+		}
+		return io.ReadAll(io.LimitReader(resp.Body, maxData))
+	}
+}
+
+// CurlFetch downloads with a curl binary. On macOS that's /usr/bin/curl: from a LaunchAgent,
+// macOS's Local Network privacy blocks an unsigned Go binary from the NUC ("no route to host")
+// unless it holds the Local Network privilege, which follows the code signature and so can't stay
+// with a binary that changes every build (Apple TN3179); Apple's own curl isn't blocked.
+func CurlFetch(curl string) Fetch {
+	return func(ctx context.Context, url string) ([]byte, error) {
+		var out, errb bytes.Buffer
+		c := exec.CommandContext(ctx, curl, "-fsS", "--max-time", "30", "--max-filesize", strconv.Itoa(maxData), url)
+		c.Stdout, c.Stderr = &out, &errb
+		if err := c.Run(); err != nil {
+			return nil, fmt.Errorf("curl: %w: %s", err, strings.TrimSpace(errb.String()))
+		}
+		return out.Bytes(), nil
+	}
+}
+
+const maxData = 64 << 20
+
 // Sync downloads the NUC's data into AddOns/AHC_Data/Data.lua, replacing the old file only with a
 // complete one (a half-written file would break the addon at the next /reload), and keeps the
 // data addon's .toc current. It returns the size written.
-func Sync(ctx context.Context, client *http.Client, baseURL, addonsDir string) (int, error) {
+func Sync(ctx context.Context, fetch Fetch, baseURL, addonsDir string) (int, error) {
 	if err := ensureDataAddon(addonsDir); err != nil {
 		return 0, err
 	}
 	url := strings.TrimRight(baseURL, "/") + DataPath
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return 0, err
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, fmt.Errorf("download from %s: %w; kept the old data", url, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("download from %s: %s; kept the old data", url, resp.Status)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	body, err := fetch(ctx, url)
 	if err != nil {
 		return 0, fmt.Errorf("download from %s: %w; kept the old data", url, err)
 	}
@@ -253,6 +282,10 @@ func Plist(exe, url, addonsDir, logPath string, interval time.Duration) []byte {
 <plist version="1.0">
 <dict>
   <key>Label</key><string>%s</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
   <key>ProgramArguments</key>
   <array>
 `, Label)
