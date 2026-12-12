@@ -169,7 +169,7 @@ end
 
 -- AHC.Status: one line on what the addon knows and has read, for /ahc.
 function AHC.Status()
-  if type(AHC_DATA) ~= "table" then return "AHC: no data file (Data.lua)" end
+  if type(AHC_DATA) ~= "table" then return "AHC: no data (the AHC_Data addon); run ahc addon sync, then /reload" end
   local names = {[113] = "Horde", [116] = "Blackwater"}
   local h = AHC.Visit.house
   local limits = 0

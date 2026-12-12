@@ -2,10 +2,9 @@
 ## Title: AHC
 ## Notes: Sell or hold on tooltips, and live deals at the AH, from your ah-scanner NUC
 ## Author: ah-scanner
-## Version: 2
-## OptionalDeps: Auctionator, Journalator, Journalator_Statistics
+## Version: 3
+## OptionalDeps: AHC_Data, Auctionator, Journalator, Journalator_Statistics
 
-Data.lua
 Decide.lua
 Deals.lua
 AHC.lua

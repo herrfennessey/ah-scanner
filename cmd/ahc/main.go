@@ -38,6 +38,9 @@ Collecting:
   ahc version            print the build version
   ahc replay -out x.db   rebuild a database from the raw bodies (last 48 h) with the current rules
 
+In-game addon (on the machine you play on):
+  ahc addon install|sync|uninstall [-url http://<nuc>:4653]   see ahc addon help
+
 Reports (common flags: -house horde|blackwater, -days N, -min-sold N, -csv, -limit N):
   ahc sell <item>        when and at what price to post an item
   ahc movers             what sells reliably
@@ -62,7 +65,11 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, cmd, args); err != nil {
+	runner := run
+	if cmd == "addon" { // on the machine you play on: no config, no database
+		runner = func(ctx context.Context, _ string, args []string) error { return addonCmd(ctx, args) }
+	}
+	if err := runner(ctx, cmd, args); err != nil {
 		fmt.Fprintln(os.Stderr, "ahc:", err)
 		os.Exit(1)
 	}

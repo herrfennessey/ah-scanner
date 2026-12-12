@@ -36,5 +36,5 @@ go.work.sum
 .envrc
 data/
 
-# the in-game addon's data, synced from the NUC
+# the in-game addon's data: now AddOns/AHC_Data; older installs synced it here
 addon/AHC/Data.lua
