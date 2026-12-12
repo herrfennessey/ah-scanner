@@ -57,6 +57,14 @@ func addonCmd(ctx context.Context, args []string) error {
 	if *addons == "" && sub != "uninstall" {
 		return errors.New("pass -addons with WoW's Interface/AddOns folder")
 	}
+	if *addons != "" {
+		// Absolute, as the LaunchAgent saves it and runs with no working directory of ours.
+		abs, err := filepath.Abs(*addons)
+		if err != nil {
+			return err
+		}
+		*addons = abs
+	}
 	fetch := addonsync.HTTPFetch(&http.Client{Timeout: 30 * time.Second})
 	if _, err := os.Stat(macCurl); err == nil && runtime.GOOS == "darwin" {
 		fetch = addonsync.CurlFetch(macCurl)

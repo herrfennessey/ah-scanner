@@ -113,8 +113,8 @@ func TestInstallCodeCopiesThenLinks(t *testing.T) {
 	if err := InstallCode(addons, checkout); err != nil {
 		t.Fatal(err)
 	}
-	if dest, err := os.Readlink(target); err != nil || dest != checkout {
-		t.Fatalf("link: %q %v", dest, err)
+	if want, _ := filepath.EvalSymlinks(checkout); func() bool { dest, err := os.Readlink(target); return err != nil || dest != want }() {
+		t.Fatal("AddOns/AHC isn't a link to the checkout")
 	}
 	if err := InstallCode(addons, ""); err != nil { // and back: replaces the link, not the checkout
 		t.Fatal(err)
@@ -151,6 +151,7 @@ func TestPlistRunsThisBinarysSync(t *testing.T) {
 		"<string>/Users/me/go/bin/ahc</string>\n    <string>addon</string>\n    <string>sync</string>",
 		"<string>-addons</string>\n    <string>/Applications/World of Warcraft/_forever_/Interface/AddOns</string>",
 		"<integer>900</integer>", "<key>RunAtLoad</key><true/>",
+		"<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>", // luac from Homebrew, for the parse check
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("plist lacks %q:\n%s", want, s)
@@ -191,5 +192,44 @@ func TestSyncWithCurl(t *testing.T) {
 	body = "AHC_DATA = {\n"
 	if _, err := Sync(ctx, CurlFetch(curl), srv.URL, addons); err == nil {
 		t.Error("a truncated file synced")
+	}
+}
+
+func TestInstallCodeWontLinkToWhatItReplaces(t *testing.T) {
+	addons := t.TempDir()
+	if err := InstallCode(addons, ""); err != nil { // a real AddOns/AHC folder
+		t.Fatal(err)
+	}
+	target := filepath.Join(addons, CodeAddon)
+	os.MkdirAll(filepath.Join(target, "sub"), 0o755)
+	os.WriteFile(filepath.Join(target, "sub", "AHC.toc"), []byte("## Title: AHC\n"), 0o644)
+	for _, src := range []string{target, filepath.Join(target, "sub")} {
+		if err := InstallCode(addons, src); err == nil {
+			t.Errorf("linked to %s, inside the folder it replaces", src)
+		}
+		if _, err := os.Stat(filepath.Join(target, "AHC.toc")); err != nil {
+			t.Fatalf("-link %s deleted the installed addon", src)
+		}
+	}
+}
+
+func TestInstallCodeRelinksThroughAnExistingLink(t *testing.T) {
+	addons, checkout := t.TempDir(), filepath.Join(t.TempDir(), "AHC")
+	os.MkdirAll(checkout, 0o755)
+	os.WriteFile(filepath.Join(checkout, "AHC.toc"), []byte("## Title: AHC\n"), 0o644)
+	if err := InstallCode(addons, checkout); err != nil {
+		t.Fatal(err)
+	}
+	// -link AddOns/AHC while that is a link to the checkout: link the checkout, not the link itself.
+	target := filepath.Join(addons, CodeAddon)
+	if err := InstallCode(addons, target); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := filepath.EvalSymlinks(checkout)
+	if dest, err := os.Readlink(target); err != nil || dest != want {
+		t.Errorf("link: %q %v, want %q", dest, err, want)
+	}
+	if _, err := os.Stat(filepath.Join(checkout, "AHC.toc")); err != nil {
+		t.Error("relinking deleted the checkout")
 	}
 }

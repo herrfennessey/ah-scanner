@@ -213,6 +213,20 @@ func InstallCode(addonsDir, link string) error {
 		if _, err := os.Stat(filepath.Join(abs, CodeAddon+".toc")); err != nil {
 			return fmt.Errorf("-link %s: no %s.toc there", link, CodeAddon)
 		}
+		// Through any links (AddOns/AHC may already be one), so the new link never points at itself.
+		if abs, err = filepath.EvalSymlinks(abs); err != nil {
+			return err
+		}
+		// A real AddOns/AHC is deleted below: never when it holds the source.
+		if fi, err := os.Lstat(target); err == nil && fi.IsDir() {
+			real, err := filepath.EvalSymlinks(target)
+			if err != nil {
+				return err
+			}
+			if rel, err := filepath.Rel(real, abs); err == nil && (rel == "." || !strings.HasPrefix(rel, "..")) {
+				return fmt.Errorf("-link %s is inside %s, which install replaces; link a checkout elsewhere", link, target)
+			}
+		}
 		link = abs
 	}
 	if err := removeOld(target); err != nil {
