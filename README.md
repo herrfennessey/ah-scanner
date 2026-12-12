@@ -391,21 +391,33 @@ Nothing is bought for you.
   how long ago it was read. A new read of an item replaces the old one. No deals when the file is
   more than 6 hours old.
 
-Install (the client needs a full restart the first time and whenever `AHC.toc` changes, `/reload`
-after that):
+### Install
+
+Addons can't use the network, so like TSM's and WeakAuras' desktop apps, `ahc` runs outside the
+game and writes the NUC's data as Lua into a separate data addon, `AddOns/AHC_Data`, which the game
+loads at the next `/reload` or login. The code addon, `AddOns/AHC`, is never written to by a sync.
+The binary carries the addon code, so installing needs no checkout:
 
 ```sh
-ln -s "$PWD/addon/AHC" "/Applications/World of Warcraft/_forever_/Interface/AddOns/AHC"
-cp addon/AHC/Data.lua.stub addon/AHC/Data.lua
-# sync every 15 minutes: point the plist at this checkout and your NUC
-sed -e "s|REPO|$PWD|" -e "s|http://nuc:4653|http://<nuc>:4653|" deploy/com.ahc.addon-sync.plist \
-  > ~/Library/LaunchAgents/com.ahc.addon-sync.plist
-launchctl load ~/Library/LaunchAgents/com.ahc.addon-sync.plist
+go install ./cmd/ahc                          # puts ahc in ~/go/bin; the sync job runs that binary
+ahc addon install -url http://<nuc>:4653
 ```
 
-New data takes effect at your next `/reload` or login; `bash deploy/addon-sync.sh` syncs by hand
-(`AHC_URL`, `AHC_ADDON_DIR`), and the job logs to `/tmp/ahc-addon-sync.log`. Tests:
-`for f in addon/AHC/test/*_test.lua; do lua "$f"; done`, `bash deploy/addon-sync_test.sh`.
+That installs `AHC` (a copy of the code in the binary) and `AHC_Data`, syncs once, and on macOS
+installs a LaunchAgent (`~/Library/LaunchAgents/com.ahc.addon-sync.plist`) that syncs at login and
+every 15 minutes, logging to `~/Library/Logs/ahc-addon-sync.log`. A sync only replaces `Data.lua`
+with a complete download that parses (with `luac`, if installed), so a failed sync keeps the old data.
+Restart the client fully the first time and whenever `AHC.toc` changes; `/reload` after that.
+
+- `ahc addon sync` syncs by hand; `ahc addon uninstall` removes the LaunchAgent.
+- `-link addon/AHC` (install) symlinks `AddOns/AHC` to a checkout instead of copying, for working on
+  the addon; reinstall without it to go back. After `go install` of a new build, rerun
+  `ahc addon install` to copy its addon code.
+- `-addons DIR` for an AddOns folder elsewhere; `-url` defaults to `$AHC_URL`, then `http://nuc:4653`.
+- Upgrading from the old script: `ahc addon install` replaces the `AHC` symlink and the old
+  LaunchAgent (same label); a stale `addon/AHC/Data.lua` left in a checkout can be deleted.
+
+Tests: `for f in addon/AHC/test/*_test.lua; do lua "$f"; done`, `go test ./internal/addonsync`.
 
 ## Connect Claude (MCP)
 
