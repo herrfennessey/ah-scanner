@@ -969,9 +969,9 @@ function funnelTable(funnel) {
   const routes = Object.entries(funnel || {}).filter(([, f]) => f.candidates > 0).sort();
   if (!routes.length) return "";
   return `<div class="scroll-x"><table class="mini funnel">
-    <thead><tr><th>Route</th><th>Items checked</th><th>Sells too slowly</th><th>Nobody paid it lately</th><th>Price falling</th><th>Deposit too high</th><th>No price gap</th><th>Needs more gold</th><th>Not listed to buy</th></tr></thead>
+    <thead><tr><th>Route</th><th>Items checked</th><th>Sells too slowly</th><th>Nobody paid it lately</th><th>Price falling</th><th>Deposit too high</th><th>No price gap</th><th>Too small</th><th>Needs more gold</th><th>Not listed to buy</th></tr></thead>
     <tbody>${routes.map(([route, f]) => `<tr><td>${esc(route.replace(/(^|→ )(\w)/g, (m) => m.toUpperCase()))}</td><td>${count(f.candidates)}</td>
-      <td>${count(f.sells_too_slowly)}</td><td>${count(f.unproven || 0)}</td><td>${count(f.price_falling || 0)}</td><td>${count(f.deposit_too_high || 0)}</td><td>${count(f.no_profitable_gap)}</td><td>${count(f.needs_more_gold)}</td><td>${count(f.not_listed_to_buy)}</td></tr>`).join("")}</tbody>
+      <td>${count(f.sells_too_slowly)}</td><td>${count(f.unproven || 0)}</td><td>${count(f.price_falling || 0)}</td><td>${count(f.deposit_too_high || 0)}</td><td>${count(f.no_profitable_gap)}</td><td>${count(f.too_small || 0)}</td><td>${count(f.needs_more_gold)}</td><td>${count(f.not_listed_to_buy)}</td></tr>`).join("")}</tbody>
   </table></div>`;
 }
 
