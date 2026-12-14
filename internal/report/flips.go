@@ -579,7 +579,8 @@ type FlipOptions struct {
 	plays []Play
 }
 
-// minProfit is the least a flip must make to be shown. It doesn't grow with the gold: what a
+// minProfit is the least a flip must make unless FlipOptions.MinProfit asks for more (the
+// Flips page and API ask for 1g). It doesn't grow with the gold: what a
 // small flip costs is the time to buy and post it, the same at any budget, and a floor that grew
 // with gold hid flips a richer player could still do while most of the gold sat unused.
 const minProfit = 1000 // 10s

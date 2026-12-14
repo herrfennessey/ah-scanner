@@ -85,10 +85,15 @@ the chance it sells is already weighed in. **Going fast** marks underpriced list
 most likely to be gone within the hour (about half are). The page updates itself after every
 scan: new flips get a badge, a toast appears and the tab title shows the count.
 
-**Most you'll carry** (`max_units` on `/api/flips` and the MCP `flips` tool, a box on the Flips
-page) caps the units a plan asks you to move in one trip. A capped plan keeps whole lots, never
-trimmed (a lot's price and proof were judged at its full size), and picks them by expected profit
-per unit, so bulky cheap goods drop out before scarce valuable ones. Empty means no cap.
+A plan never asks you to move more than 500 units in one trip (`max_units` on `/api/flips` and
+the MCP `flips` tool asks for fewer). A capped plan keeps whole lots, never trimmed (a lot's price
+and proof were judged at its full size), and picks them by expected profit per unit, so bulky
+cheap goods drop out before scarce valuable ones.
+
+**Minimum profit** (a box on the Flips page, `min_profit` in gold on `/api/flips` and the MCP
+tool) hides flips expected to make less, 1g by default. 0 goes down to the planner's own floor,
+10s, which is also what `ahc backtest` scores; flips under the minimum are counted as "Too
+small", not "Needs more gold".
 
 What a scan can see: a commodity listing that loses units, or vanishes with nothing cheaper
 left, was bought (commodities fill cheapest first). Vanished gear may have been cancelled, so it

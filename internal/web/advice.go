@@ -60,13 +60,34 @@ func (s *Server) flipInputs(ctx context.Context) (*report.FlipInputs, error) {
 	return v.(*report.FlipInputs), nil
 }
 
-func (s *Server) flips(ctx context.Context, gold int64, style string, limit int, maxUnits int64) (*flipsResult, error) {
+// What the Flips page, /api/flips and the MCP flips tool plan with unless asked otherwise: a
+// plan never asks you to carry more than 500 units, and a flip must make at least 1g (the
+// planner's own floor, 10s, is what the backtest scores).
+const (
+	defaultMaxUnits  = 500
+	defaultMinProfit = 10000 // 1g
+)
+
+// readerOptions is what a reader plans with. maxUnits <= 0 means defaultMaxUnits; minProfit < 0
+// means defaultMinProfit, and 0 the planner's floor.
+func readerOptions(gold int64, style string, limit int, maxUnits, minProfit int64) report.FlipOptions {
+	if maxUnits <= 0 {
+		maxUnits = defaultMaxUnits
+	}
+	if minProfit < 0 {
+		minProfit = defaultMinProfit
+	}
+	return report.FlipOptions{Gold: gold, Style: report.ParseStyle(style), Limit: limit, MaxUnits: maxUnits, MinProfit: minProfit}
+}
+
+func (s *Server) flips(ctx context.Context, gold int64, style string, limit int, maxUnits, minProfit int64) (*flipsResult, error) {
 	in, err := s.flipInputs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r := report.ParseStyle(style)
-	f, funnel, gold := report.PlanFlips(in, report.FlipOptions{Gold: gold, Style: r, Limit: limit, MaxUnits: maxUnits})
+	o := readerOptions(gold, style, limit, maxUnits, minProfit)
+	r := o.Style
+	f, funnel, gold := report.PlanFlips(in, o)
 	if f == nil {
 		f = []report.Flip{}
 	}
@@ -100,7 +121,11 @@ func (s *Server) apiFlips(w http.ResponseWriter, r *http.Request) {
 	}
 	start := time.Now()
 	maxUnits, _ := strconv.ParseInt(r.URL.Query().Get("max_units"), 10, 64)
-	res, err := s.flips(r.Context(), int64(gold*10000), styleParam(r), max(1, min(limit, 100)), max(0, maxUnits))
+	minProfit := int64(-1) // absent or unreadable: the default
+	if v, err := strconv.ParseFloat(r.URL.Query().Get("min_profit"), 64); err == nil && v >= 0 {
+		minProfit = int64(v * 10000)
+	}
+	res, err := s.flips(r.Context(), int64(gold*10000), styleParam(r), max(1, min(limit, 100)), maxUnits, minProfit)
 	if err != nil {
 		fail(w, 503, err)
 		return
