@@ -192,7 +192,8 @@ off-hand weapons had no samples and show a range (≈).
   how many sold at or above it, and the profit left after one post that doesn't sell (the
   deposit is lost; 5× on Blackwater).
 - **Craft** says whether now is a cheap moment to buy a batch's materials. A batch is every
-  material for 10 crafts (`craft.batch`, per profession with `craft.batch_by_profession`), bought
+  material for 10 crafts (`craft.batch`; per profession with `craft.batch_by_profession`, 20 for
+  cooking in the shipped config), bought
   through the Horde listings at one moment. Materials you can craft count at the cheaper of buying
   or crafting them then. **Craft now** when that costs no more than the batch's median over the past
   3 days and still clears the target profit per craft; otherwise **Wait**, **No profit**, **Short**
