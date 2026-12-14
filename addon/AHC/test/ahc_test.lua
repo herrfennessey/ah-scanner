@@ -49,5 +49,25 @@ tip = tooltip()
 pcall(hooked, tip, {"8170"}, link)
 eq("no count API: line still shows", tip.lines[1], "AHC: Sell")
 
+-- A product with a craft signal gets the craft line even when not in your bags, once; in your
+-- bags with a sell/hold entry too, it gets both lines.
+C_Item.GetItemCount = function() return count end
+count = 0
+AHC_DATA.crafts = {[15564] = {st = "craft", p = -0.12, n = 10}, [8170] = {st = "wait", p = 0.08, n = 10}}
+local kit = "|cffffffff|Hitem:15564::::::::60:::::|h[Rugged Armor Kit]|h|r"
+tip = tooltip()
+ok, err = pcall(hooked, tip, {"15564"}, kit)
+eq("craft line raises no error", ok and true or err, true)
+eq("craft line without the item", tip.lines[1], "AHC: Craft now (12% under 3-day median)")
+pcall(hooked, tip, {"15564"}, kit)
+eq("a refresh adds no second craft line", #tip.lines, 1)
+count = 3
+tip = tooltip()
+pcall(hooked, tip, {"8170"}, link)
+eq("in bags: sell line", tip.lines[1], "AHC: Sell")
+eq("in bags: craft line too", tip.lines[2], "AHC: Wait to craft (8% over 3-day median)")
+pcall(hooked, tip, {"8170"}, link)
+eq("a refresh adds neither again", #tip.lines, 2)
+
 if failures > 0 then print(failures .. " failed"); os.exit(1) end
 print("ok")

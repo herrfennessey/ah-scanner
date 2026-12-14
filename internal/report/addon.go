@@ -273,6 +273,16 @@ type AddonData struct {
 	// MinProfit is the least a suggested deal must make, in copper; Deals by item.
 	MinProfit int64
 	Deals     map[int64]AddonDeal
+	// Crafts: whether now is a cheap moment to buy a product's materials, by product item.
+	Crafts map[int64]AddonCraft
+}
+
+// AddonCraft is a product's craft signal for the addon (see profession.Timing): State craft, wait,
+// noprofit, short or new; Pct the batch's cost against its 3-day median.
+type AddonCraft struct {
+	State  string
+	Pct    float64
+	Crafts int64
 }
 
 // addonMinProfit: Dave's floor for a deal worth showing, 1g.
@@ -377,6 +387,11 @@ func (d *AddonData) Lua() []byte {
 			fmt.Fprintf(&b, "[%d]={f=%d,d=%d,w=%d,s=%s}", h, x.Floor, x.Deposit, x.Window, luaQuote(x.Sched))
 		}
 		b.WriteString("}},\n")
+	}
+	b.WriteString("},\ncrafts={\n")
+	for _, id := range slices.Sorted(maps.Keys(d.Crafts)) {
+		c := d.Crafts[id]
+		fmt.Fprintf(&b, "[%d]={st=%s,p=%s,n=%d},\n", id, luaQuote(c.State), strconv.FormatFloat(c.Pct, 'f', 2, 64), c.Crafts)
 	}
 	fmt.Fprintf(&b, "},\nminprofit=%d,\ndeals={\n", d.MinProfit)
 	for _, id := range slices.Sorted(maps.Keys(d.Deals)) {

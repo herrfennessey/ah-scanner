@@ -230,6 +230,26 @@ func run(ctx context.Context, cmd string, args []string) error {
 			if err != nil {
 				return fmt.Errorf("rebuild addon: %w", err)
 			}
+			start = time.Now()
+			// The craft signal as of the copy's newest scan, with no clock-based retention cutoff.
+			var horde int64
+			for _, h := range cfg.Houses {
+				if h.Faction == "horde" && !h.ViewOnly && !h.PriceOnly {
+					horde = h.ID
+					break
+				}
+			}
+			if horde != 0 {
+				tm, err := collector.RefreshCraft(ctx, st, cfg.Craft, horde, time.Unix(ad.Generated, 0), 0)
+				if err != nil {
+					return fmt.Errorf("rebuild craft: %w", err)
+				}
+				ad.Crafts = collector.AddonCrafts(tm)
+				if err := st.SaveAddonCache(ctx, ad.Generated, ad.Lua()); err != nil {
+					return fmt.Errorf("rebuild addon: %w", err)
+				}
+				fmt.Fprintf(os.Stderr, "ahc: rebuilt the craft signal for %d recipes (%s)\n", len(tm), time.Since(start).Round(time.Second))
+			}
 			fmt.Fprintf(os.Stderr, "ahc: rebuilt the addon file for %d items (%d bytes, %s)\n", len(ad.Items), len(ad.Lua()),
 				time.Since(start).Round(time.Second))
 		}

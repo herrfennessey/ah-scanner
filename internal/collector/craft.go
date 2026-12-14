@@ -7,6 +7,7 @@ import (
 
 	"github.com/herrfennessey/ah-scanner/internal/config"
 	"github.com/herrfennessey/ah-scanner/internal/profession"
+	"github.com/herrfennessey/ah-scanner/internal/report"
 	"github.com/herrfennessey/ah-scanner/internal/store"
 	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
@@ -63,4 +64,13 @@ func RefreshCraft(ctx context.Context, st *store.Store, cfg config.Craft, house 
 		return nil, err
 	}
 	return profession.Timings(ps, cfg.BatchFor)
+}
+
+// AddonCrafts converts the craft signal for the addon file.
+func AddonCrafts(t map[int64]profession.Timing) map[int64]report.AddonCraft {
+	out := make(map[int64]report.AddonCraft, len(t))
+	for id, g := range t {
+		out[id] = report.AddonCraft{State: g.State, Pct: g.Pct, Crafts: g.Crafts}
+	}
+	return out
 }

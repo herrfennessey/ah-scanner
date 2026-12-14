@@ -368,6 +368,11 @@ Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
 - **Flips.** The addon reads your last purchase of the item from Journalator. Past the window it says
   `Sell`. Otherwise it holds while the floor, after the cut and deposit, is under what you paid.
 - **Only on items you hold**, and no line when the file is more than 6 hours old.
+- **When to craft.** A product with a craft signal (Professions page, **Craft**) gets a second line
+  on any of its tooltips, in your bags or not, e.g. in the profession window:
+  `AHC: Craft now (12% under 3-day median)`, `AHC: Wait to craft (8% over 3-day median)` or
+  `AHC: Cheap to craft, no profit`. It judges buying every material for a batch at once. Once
+  crafted, the Sell / Hold line says when to post.
 - **Holding past cost** (the floor after the cut and deposit is under what you paid) shows the
   window's end: only a new floor at the next sync can change that answer.
 

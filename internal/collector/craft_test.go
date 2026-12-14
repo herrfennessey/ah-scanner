@@ -9,6 +9,7 @@ import (
 
 	"github.com/herrfennessey/ah-scanner/internal/config"
 	"github.com/herrfennessey/ah-scanner/internal/listing"
+	"github.com/herrfennessey/ah-scanner/internal/profession"
 	"github.com/herrfennessey/ah-scanner/internal/store"
 )
 
@@ -88,5 +89,15 @@ func TestRefreshCraftBackfillsAndAppends(t *testing.T) {
 	}
 	if g := tm[15564]; g.State != "craft" || g.Cost != 2500 || g.Median != 2500 {
 		t.Fatalf("timing %+v, want craft at 2500", g)
+	}
+}
+
+func TestAddonCrafts(t *testing.T) {
+	got := AddonCrafts(map[int64]profession.Timing{252487: {State: "craft", Pct: -0.12, Crafts: 10}})
+	if c := got[252487]; c.State != "craft" || c.Pct != -0.12 || c.Crafts != 10 || len(got) != 1 {
+		t.Fatalf("got %+v", got)
+	}
+	if AddonCrafts(nil) == nil {
+		t.Fatal("nil map: want empty")
 	}
 }
