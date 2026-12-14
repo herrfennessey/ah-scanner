@@ -66,6 +66,24 @@ type Supply struct {
 	CoinPouch map[string]int64 `yaml:"coin_pouch"`
 }
 
+// Craft sizes the batches the Professions page's "craft now" signal prices: every material for
+// this many crafts, bought at one moment.
+type Craft struct {
+	Batch             int64            `yaml:"batch"`               // crafts per batch (default 10)
+	BatchByProfession map[string]int64 `yaml:"batch_by_profession"` // profession key → crafts
+}
+
+// BatchFor is the batch size for a profession: its override, else Batch, else 10.
+func (c Craft) BatchFor(prof string) int64 {
+	if n := c.BatchByProfession[prof]; n > 0 {
+		return n
+	}
+	if c.Batch > 0 {
+		return c.Batch
+	}
+	return 10
+}
+
 type Alert struct {
 	URL       string `yaml:"url"`        // ntfy topic URL or Home Assistant webhook; POSTed a plain-text message
 	AfterFail int    `yaml:"after_fail"` // consecutive failed cycles before alerting (default 3)
@@ -129,6 +147,7 @@ type Config struct {
 	Alert Alert `yaml:"alert"`
 
 	Supply Supply `yaml:"supply"`
+	Craft  Craft  `yaml:"craft"`
 
 	Listen string `yaml:"listen"` // address for the web UI and /mcp, e.g. ":4653"; empty = neither
 
@@ -157,6 +176,7 @@ func Default() Config {
 		ItemLookupsPerCycle:  4000,
 		AmbiguousWeight:      0.25,
 		AuctionRetentionDays: 30,
+		Craft:                Craft{Batch: 10},
 		FlipHistoryDays:      10,
 		SnapshotFullDays:     30,
 		SnapshotThinHours:    6,

@@ -5,9 +5,13 @@ package profession
 // the past few days. The rule and its evidence: research/crafttime.py and the craft timing design.
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"sort"
+	"strconv"
 
+	"github.com/herrfennessey/ah-scanner/internal/store"
 	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
@@ -174,4 +178,83 @@ func TimeCraft(hist []Point, crafts int64) Timing {
 		g.Pct = 0
 	}
 	return g
+}
+
+// Timings judges every product in points (craft_history rows, oldest first) at the newest one.
+// crafts gives a product's batch size from its profession key.
+func Timings(points []store.CraftPoint, crafts func(prof string) int64) (map[int64]Timing, error) {
+	hist := map[int64][]Point{}
+	for _, p := range points {
+		var m map[string]int64
+		if err := json.Unmarshal(p.Data, &m); err != nil {
+			return nil, fmt.Errorf("craft point %d: %w", p.TS, err)
+		}
+		for k, c := range m {
+			id, err := strconv.ParseInt(k, 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("craft point %d: item %q", p.TS, k)
+			}
+			hist[id] = append(hist[id], Point{TS: p.TS, Cost: c})
+		}
+	}
+	out := map[int64]Timing{}
+	if len(points) == 0 {
+		return out, nil
+	}
+	newest := points[len(points)-1].TS
+	for _, prof := range All() {
+		n := crafts(prof.Key)
+		for _, r := range prof.Recipes {
+			h := hist[r.Item]
+			if len(h) == 0 || h[len(h)-1].TS != newest {
+				continue // not priced at the newest scan (BoP, or new to the catalogue)
+			}
+			if _, done := out[r.Item]; !done {
+				out[r.Item] = TimeCraft(h, n)
+			}
+		}
+	}
+	return out, nil
+}
+
+// CraftPoint prices every timed recipe's batch in one scan's books, as craft_history stores it:
+// {product id: copper, -1 = not buyable}. BoP products are left out (they can't be sold).
+func CraftPoint(books map[int64][]supply.Level, crafts func(prof string) int64) ([]byte, error) {
+	byItem := map[int64]Recipe{}
+	for _, p := range All() {
+		for _, r := range p.Recipes {
+			if _, ok := byItem[r.Item]; !ok {
+				byItem[r.Item] = r
+			}
+		}
+	}
+	out := map[string]int64{}
+	for _, p := range All() {
+		n := crafts(p.Key)
+		for _, r := range p.Recipes {
+			k := strconv.FormatInt(r.Item, 10)
+			if _, done := out[k]; done || r.BoP {
+				continue
+			}
+			c, ok := BatchCost(books, r, n, byItem)
+			if !ok {
+				c = -1
+			}
+			out[k] = c
+		}
+	}
+	return json.Marshal(out)
+}
+
+// Reagents is every material of every catalogued recipe.
+func Reagents() map[int64]bool {
+	out := map[int64]bool{}
+	for _, p := range All() {
+		for _, r := range p.Recipes {
+			for _, x := range r.Reagents {
+				out[x.Item] = true
+			}
+		}
+	}
+	return out
 }

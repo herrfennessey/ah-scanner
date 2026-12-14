@@ -19,6 +19,7 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/blizzard"
 	"github.com/herrfennessey/ah-scanner/internal/config"
 	"github.com/herrfennessey/ah-scanner/internal/listing"
+	"github.com/herrfennessey/ah-scanner/internal/profession"
 	"github.com/herrfennessey/ah-scanner/internal/report"
 	"github.com/herrfennessey/ah-scanner/internal/rollup"
 	"github.com/herrfennessey/ah-scanner/internal/store"
@@ -43,7 +44,8 @@ type Collector struct {
 	Houses []House
 	Status *Status
 
-	stats *report.StatsCache // what the addon's stats read, kept between refreshes
+	stats  *report.StatsCache          // what the addon's stats read, kept between refreshes
+	crafts map[int64]profession.Timing // the craft signal at the newest scan, for the addon file
 }
 
 var kinds = []listing.Kind{listing.Gear, listing.Commodity}

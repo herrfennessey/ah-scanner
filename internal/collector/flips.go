@@ -59,6 +59,17 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 		return fmt.Errorf("flip history: %w", err)
 	}
 	c.Log.Info("flips refreshed", "items", len(in.Items), "bytes", len(b), "took", time.Since(start).Round(time.Millisecond))
+	// Like the addon file, the craft signal is a side product: a failure is only logged.
+	if house := c.SupplyHouse(); house != 0 {
+		cs := time.Now()
+		tm, err := RefreshCraft(ctx, c.Store, c.Cfg.Craft, house, time.Now(), c.Cfg.AuctionRetentionDays)
+		if err != nil {
+			c.Log.Error("craft refresh", "err", err)
+		} else {
+			c.crafts = tm
+			c.Log.Info("craft refreshed", "recipes", len(tm), "took", time.Since(cs).Round(time.Millisecond))
+		}
+	}
 	// The addon file is a side product: a failure is logged so it never holds up the Supply page.
 	if err := c.RefreshAddon(ctx, deals); err != nil {
 		c.Log.Error("addon refresh", "err", err)
