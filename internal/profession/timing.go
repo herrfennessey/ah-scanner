@@ -280,7 +280,9 @@ func ApplyTiming(rows []Row, t map[int64]Timing, o Opts) {
 		if g.State == "craft" {
 			best, priced := 0.0, false
 			for _, h := range rows[i].Houses {
-				if !h.HasProfit {
+				// A buyers' price is enough: the batch cost already priced every material, crafting
+				// the ones not listed, so the row's own CostOK (direct materials only) doesn't apply.
+				if h.State != "priced" || h.List <= 0 {
 					continue
 				}
 				p := float64(h.List)*(1-cut[h.House])*float64(max(rows[i].Per, 1)) - float64(g.Cost)/float64(max(g.Crafts, 1))

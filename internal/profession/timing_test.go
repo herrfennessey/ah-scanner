@@ -198,3 +198,14 @@ func TestApplyTimingKeepsWait(t *testing.T) {
 		t.Fatal("a recipe without timing got one")
 	}
 }
+
+// A direct material that isn't listed (the Rugged Armor Kit inside a Mystic one) makes the row's
+// own cost unknown, but the batch cost crafted it: profit is judged on the buyers' price.
+func TestApplyTimingIgnoresUnlistedDirectMaterial(t *testing.T) {
+	rows := []Row{{Recipe: Recipe{Item: 900, Per: 1}, CostOK: false,
+		Houses: []HouseRow{{House: 113, State: "priced", List: 1000}}}}
+	ApplyTiming(rows, map[int64]Timing{900: {State: "craft", Crafts: 10, Cost: 990, Median: 1000}}, Opts{Houses: []HouseInfo{horde}, Target: 50})
+	if g := rows[0].Timing; g == nil || g.State != "craft" {
+		t.Fatalf("got %+v", g)
+	}
+}
