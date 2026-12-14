@@ -485,7 +485,12 @@ func TestReaderFlipDefaults(t *testing.T) {
 	if o.MaxUnits != 40 || o.MinProfit != 2500 {
 		t.Errorf("asked for 40 units and 25s, got %d and %d", o.MaxUnits, o.MinProfit)
 	}
-	if o = readerOptions(400000, "casual", 30, 0, 0); o.MinProfit != 0 {
-		t.Errorf("min profit 0 must reach the planner as 0 (its 10s floor), got %d", o.MinProfit)
+	for _, mp := range []int64{0, 100} { // 0 and 1s: both the planner's 10s floor
+		if o = readerOptions(400000, "casual", 30, 0, mp); o.MinProfit != 1000 {
+			t.Errorf("min profit %d: got %d, want the 10s floor", mp, o.MinProfit)
+		}
+	}
+	if o = readerOptions(400000, "casual", 30, 5000, -1); o.MaxUnits != 500 {
+		t.Errorf("max units 5000: got %d, want the 500 ceiling", o.MaxUnits)
 	}
 }

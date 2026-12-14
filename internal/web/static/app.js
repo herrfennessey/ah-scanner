@@ -912,7 +912,7 @@ function toast(html) {
   el._t = setTimeout(() => el.classList.remove("show"), 12000);
 }
 
-// The least a flip must make, in gold: 1g unless set on the page (0 goes down to the planner's 10s).
+// The least a flip must make, in gold: 1g unless set on the page (the server never goes under 10s).
 const minProfitGold = () => { const v = +store.get("minProfit", 1); return v >= 0 ? v : 1; };
 
 let flipsSeq = 0;

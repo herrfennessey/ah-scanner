@@ -318,9 +318,9 @@ type FlipsIn struct {
 	Risk  string  `json:"risk,omitempty" jsonschema:"deprecated, use style: low, medium or high map to away, casual or active"`
 	Limit int     `json:"limit,omitempty" jsonschema:"default 15, max 50"`
 	// MaxUnits caps how many units the plan asks you to carry; whole lots are kept, best gold per unit first.
-	MaxUnits int64 `json:"max_units,omitempty" jsonschema:"most units the player will carry in one trip (default 500); keeps whole lots with the most gold per unit"`
+	MaxUnits int64 `json:"max_units,omitempty" jsonschema:"most units the player will carry in one trip (default and most 500); keeps whole lots with the most gold per unit"`
 	// MinProfit is the least expected profit a flip must make, in gold.
-	MinProfit *float64 `json:"min_profit,omitempty" jsonschema:"least expected profit per flip in gold (default 1; 0 shows flips down to 10 silver)"`
+	MinProfit *float64 `json:"min_profit,omitempty" jsonschema:"least expected profit per flip in gold (default 1; never under 0.1, the planner floor)"`
 }
 
 func (s *Server) toolFlips(ctx context.Context, _ *mcp.CallToolRequest, in FlipsIn) (*mcp.CallToolResult, *flipsResult, error) {

@@ -91,7 +91,7 @@ and proof were judged at its full size), and picks them by expected profit per u
 cheap goods drop out before scarce valuable ones.
 
 **Minimum profit** (a box on the Flips page, `min_profit` in gold on `/api/flips` and the MCP
-tool) hides flips expected to make less, 1g by default. 0 goes down to the planner's own floor,
+tool) hides flips expected to make less, 1g by default. It never goes under the planner's own floor,
 10s, which is also what `ahc backtest` scores; flips under the minimum are counted as "Too
 small", not "Needs more gold".
 

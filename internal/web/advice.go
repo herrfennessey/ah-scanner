@@ -68,15 +68,16 @@ const (
 	defaultMinProfit = 10000 // 1g
 )
 
-// readerOptions is what a reader plans with. maxUnits <= 0 means defaultMaxUnits; minProfit < 0
-// means defaultMinProfit, and 0 the planner's floor.
+// readerOptions is what a reader plans with. maxUnits <= 0 means defaultMaxUnits, and it is never
+// more. minProfit < 0 means defaultMinProfit; anything under the planner's floor is the floor.
 func readerOptions(gold int64, style string, limit int, maxUnits, minProfit int64) report.FlipOptions {
-	if maxUnits <= 0 {
+	if maxUnits <= 0 || maxUnits > defaultMaxUnits {
 		maxUnits = defaultMaxUnits
 	}
 	if minProfit < 0 {
 		minProfit = defaultMinProfit
 	}
+	minProfit = max(minProfit, report.MinProfitFloor)
 	return report.FlipOptions{Gold: gold, Style: report.ParseStyle(style), Limit: limit, MaxUnits: maxUnits, MinProfit: minProfit}
 }
 
