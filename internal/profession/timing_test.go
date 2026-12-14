@@ -158,3 +158,43 @@ func TestBatchCostZeroQuantity(t *testing.T) {
 		t.Errorf("got %d %v, want 0 true", c, ok)
 	}
 }
+
+func timedRow(list int64) []Row {
+	return []Row{{Recipe: Recipe{Item: 900, Per: 1}, Houses: []HouseRow{{House: 113, State: "priced", HasProfit: true, List: list, Profit: 1}}}}
+}
+
+func TestApplyTimingNoProfit(t *testing.T) {
+	// cheap now, but 100 × 0.95 − 990/10 = −4 per craft, under a 50 target
+	rows := timedRow(100)
+	ApplyTiming(rows, map[int64]Timing{900: {State: "craft", Crafts: 10, Cost: 990, Median: 1000}}, Opts{Houses: []HouseInfo{horde}, Target: 50})
+	if g := rows[0].Timing; g == nil || g.State != "noprofit" {
+		t.Fatalf("got %+v", g)
+	}
+	// 1000 × 0.95 − 99 = 851 ≥ 50
+	rows = timedRow(1000)
+	ApplyTiming(rows, map[int64]Timing{900: {State: "craft", Crafts: 10, Cost: 990, Median: 1000}}, Opts{Houses: []HouseInfo{horde}, Target: 50})
+	if g := rows[0].Timing; g == nil || g.State != "craft" {
+		t.Fatalf("got %+v", g)
+	}
+}
+
+func TestApplyTimingNoPriceIsNoProfit(t *testing.T) {
+	rows := []Row{{Recipe: Recipe{Item: 900, Per: 1}, Houses: []HouseRow{{House: 113, State: "thin"}}}}
+	ApplyTiming(rows, map[int64]Timing{900: {State: "craft", Crafts: 10, Cost: 990, Median: 1000}}, Opts{Houses: []HouseInfo{horde}, Target: 50})
+	if g := rows[0].Timing; g == nil || g.State != "noprofit" {
+		t.Fatalf("no buyers' price to judge profit by: got %+v", g)
+	}
+}
+
+func TestApplyTimingKeepsWait(t *testing.T) {
+	rows := timedRow(100)
+	ApplyTiming(rows, map[int64]Timing{900: {State: "wait", Crafts: 10, Cost: 1200, Median: 1000}}, Opts{Houses: []HouseInfo{horde}, Target: 50})
+	if g := rows[0].Timing; g == nil || g.State != "wait" {
+		t.Fatalf("got %+v", g)
+	}
+	other := []Row{{Recipe: Recipe{Item: 901, Per: 1}}}
+	ApplyTiming(other, map[int64]Timing{900: {State: "wait"}}, Opts{})
+	if other[0].Timing != nil {
+		t.Fatal("a recipe without timing got one")
+	}
+}

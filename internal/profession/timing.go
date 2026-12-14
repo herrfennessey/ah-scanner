@@ -258,3 +258,35 @@ func Reagents() map[int64]bool {
 	}
 	return out
 }
+
+// ApplyTiming attaches each recipe's craft signal to its row. A cheap batch ("craft") must also
+// clear o.Target per craft at its batch cost (cost ÷ crafts) on its best house, priced at what
+// buyers paid there; otherwise, or with no buyers' price to go by, it is "noprofit".
+func ApplyTiming(rows []Row, t map[int64]Timing, o Opts) {
+	cut := map[int64]float64{}
+	for _, h := range o.Houses {
+		cut[h.ID] = h.Cut
+	}
+	for i := range rows {
+		g, ok := t[rows[i].Item]
+		if !ok {
+			continue
+		}
+		if g.State == "craft" {
+			best, priced := 0.0, false
+			for _, h := range rows[i].Houses {
+				if !h.HasProfit {
+					continue
+				}
+				p := float64(h.List)*(1-cut[h.House])*float64(max(rows[i].Per, 1)) - float64(g.Cost)/float64(max(g.Crafts, 1))
+				if !priced || p > best {
+					best, priced = p, true
+				}
+			}
+			if !priced || best < float64(o.Target) {
+				g.State = "noprofit"
+			}
+		}
+		rows[i].Timing = &g
+	}
+}

@@ -191,6 +191,15 @@ off-hand weapons had no samples and show a range (≈).
 - A row expands to its materials, break-even, the price for a target profit (default 50s) with
   how many sold at or above it, and the profit left after one post that doesn't sell (the
   deposit is lost; 5× on Blackwater).
+- **Craft** says whether now is a cheap moment to buy a batch's materials. A batch is every
+  material for 10 crafts (`craft.batch`, per profession with `craft.batch_by_profession`), bought
+  through the Horde listings at one moment. Materials you can craft count at the cheaper of buying
+  or crafting them then. **Craft now** when that costs no more than the batch's median over the past
+  3 days and still clears the target profit per craft; otherwise **Wait**, **No profit**, **Short**
+  (not enough listed now) or **New** (under a day of history). No material is ever timed alone.
+  The collector prices every recipe's batch after each scan into `craft_history` (4 days; the first
+  run backfills from the auction history). In a replay (`research/crafttime.py`, Nov 21 – Dec 3)
+  this saved a median 4.7% per batch against buying at once.
 - Crafts with random suffixes (Wild Leather), BoP output and too few purchases show their state,
   never a made-up profit.
 - **Skill**: learn, yellow, green and grey levels; "my skill" colours rows like the trainer
