@@ -1,0 +1,160 @@
+package profession
+
+import (
+	"math"
+	"reflect"
+	"testing"
+
+	"github.com/herrfennessey/ah-scanner/internal/supply"
+)
+
+func rc(item int64, regs ...Reagent) Recipe {
+	return Recipe{Name: "r", Item: item, Per: 1, Reagents: regs}
+}
+
+func TestBatchCostWalksDepth(t *testing.T) {
+	books := map[int64][]supply.Level{8170: {{P: 5, Q: 10}, {P: 7, Q: 10}}}
+	if c, ok := BatchCost(books, rc(1, Reagent{8170, 5}), 3, nil); c != 85 || !ok {
+		t.Errorf("got %d %v, want 85 true", c, ok)
+	}
+}
+
+func TestBatchCostMissingReagent(t *testing.T) {
+	books := map[int64][]supply.Level{8170: {{P: 5, Q: 10}}}
+	if _, ok := BatchCost(books, rc(1, Reagent{8170, 5}, Reagent{4304, 1}), 1, nil); ok {
+		t.Error("buyable without the second reagent")
+	}
+}
+
+func TestBatchCostUnlistedNotCraftable(t *testing.T) {
+	if _, ok := BatchCost(map[int64][]supply.Level{}, rc(1, Reagent{274030, 1}), 1, nil); ok {
+		t.Error("a reagent never listed and not craftable was priced")
+	}
+}
+
+func TestBatchCostIntermediateMin(t *testing.T) {
+	rugged, mystic := rc(15564, Reagent{8170, 5}), rc(252487, Reagent{15564, 1})
+	by := map[int64]Recipe{15564: rugged, 252487: mystic}
+	books := map[int64][]supply.Level{15564: {{P: 100, Q: 5}}, 8170: {{P: 5, Q: 10}}}
+	if c, ok := BatchCost(books, mystic, 1, by); c != 25 || !ok {
+		t.Errorf("crafting is cheaper: got %d %v, want 25", c, ok)
+	}
+	books[15564] = []supply.Level{{P: 20, Q: 5}}
+	if c, ok := BatchCost(books, mystic, 1, by); c != 20 || !ok {
+		t.Errorf("buying is cheaper: got %d %v, want 20", c, ok)
+	}
+	delete(books, 15564)
+	if c, ok := BatchCost(books, mystic, 1, by); c != 25 || !ok {
+		t.Errorf("never listed but craftable: got %d %v, want 25", c, ok)
+	}
+}
+
+func TestBatchCostSharedBook(t *testing.T) {
+	rugged, outer := rc(15564, Reagent{8170, 5}), rc(252487, Reagent{8170, 5}, Reagent{15564, 1})
+	by := map[int64]Recipe{15564: rugged, 252487: outer}
+	books := map[int64][]supply.Level{8170: {{P: 5, Q: 6}, {P: 9, Q: 10}}}
+	if c, ok := BatchCost(books, outer, 1, by); c != 5*5+(1*5+4*9) || !ok {
+		t.Errorf("got %d %v, want 66: the craft takes what the outer reagent left", c, ok)
+	}
+}
+
+func TestBatchCostLeavesBooks(t *testing.T) {
+	books := map[int64][]supply.Level{8170: {{P: 5, Q: 10}, {P: 7, Q: 10}}}
+	want := map[int64][]supply.Level{8170: {{P: 5, Q: 10}, {P: 7, Q: 10}}}
+	BatchCost(books, rc(1, Reagent{8170, 5}), 3, nil)
+	if !reflect.DeepEqual(books, want) {
+		t.Errorf("books changed: %v", books)
+	}
+}
+
+const hr = 3600
+
+// hourly builds points an hour apart ending at the last value (now).
+func hourly(vals ...int64) []Point {
+	out := make([]Point, len(vals))
+	for i, v := range vals {
+		out[i] = Point{TS: int64(i) * hr, Cost: v}
+	}
+	return out
+}
+
+func cycle(hours int) []int64 {
+	var v []int64
+	for i := 0; i < hours; i++ {
+		v = append(v, []int64{100, 110, 120, 130, 140}[i%5])
+	}
+	return v
+}
+
+func TestTimingCraftAtMedian(t *testing.T) {
+	g := TimeCraft(hourly(append(cycle(50), 120)...), 10)
+	if g.State != "craft" || g.Median != 120 || g.Cost != 120 || g.Crafts != 10 {
+		t.Errorf("got %+v", g)
+	}
+}
+
+func TestTimingWait(t *testing.T) {
+	g := TimeCraft(hourly(append(cycle(50), 130)...), 10)
+	if g.State != "wait" || math.Abs(g.Pct-10.0/120) > 1e-9 {
+		t.Errorf("got %+v", g)
+	}
+}
+
+func TestTimingMedianExcludesNow(t *testing.T) {
+	v := make([]int64, 30)
+	for i := range v {
+		v[i] = 200
+	}
+	g := TimeCraft(hourly(append(v, 100)...), 10)
+	if g.State != "craft" || g.Median != 200 {
+		t.Errorf("got %+v", g)
+	}
+}
+
+func TestTimingShortNow(t *testing.T) {
+	if g := TimeCraft(hourly(append(cycle(50), -1)...), 10); g.State != "short" {
+		t.Errorf("got %+v", g)
+	}
+}
+
+func TestTimingSkipsUnbuyableHistory(t *testing.T) {
+	v := append([]int64{}, cycle(50)...)
+	for i := 0; i < len(v); i += 2 {
+		v[i] = -1 // unbuyable points must not count as cheap ones
+	}
+	g := TimeCraft(hourly(append(v, 115)...), 10)
+	// the odd hours of the cycle are 110, 130, 100, 120, 140: median 120 > 115 → craft
+	if g.Median != 120 || g.State != "craft" {
+		t.Errorf("got %+v, want median 120, craft", g)
+	}
+}
+
+func TestTimingNew(t *testing.T) {
+	if g := TimeCraft(hourly(append(cycle(20), 100)...), 10); g.State != "new" {
+		t.Errorf("20 h of history: got %+v", g)
+	}
+}
+
+func TestTimingNoHistory(t *testing.T) {
+	if g := TimeCraft(nil, 10); g.State != "new" {
+		t.Errorf("got %+v", g)
+	}
+}
+
+func TestTimingWindowForgetsOld(t *testing.T) {
+	var v []int64
+	for i := 0; i < 48; i++ {
+		v = append(v, 1000) // days 0-1: an old, high market, outside the 3 days
+	}
+	v = append(v, cycle(72)...)
+	g := TimeCraft(hourly(append(v, 125)...), 10)
+	if g.Median != 120 || g.State != "wait" {
+		t.Errorf("got %+v, want the old prices forgotten (median 120, wait)", g)
+	}
+}
+
+func TestBatchCostZeroQuantity(t *testing.T) {
+	if c, ok := BatchCost(map[int64][]supply.Level{}, rc(1, Reagent{8170, 0}), 1, nil); c != 0 || !ok {
+		t.Errorf("got %d %v, want 0 true", c, ok)
+	}
+}
