@@ -267,3 +267,22 @@ func TestBatchCostMixesWhenCheaper(t *testing.T) {
 		t.Fatalf("got %d %v, want 220 (buy 4, craft 6)", c, ok)
 	}
 }
+
+// Buying listed units of a two-per-craft intermediate pays only when it saves a whole craft
+// (Codex's Blue Suede Pants case, with made-up items): one hide at 99 saves nothing for an even
+// need of 10, so five crafts at 200; for 9 it saves the fifth craft.
+func TestBatchCostBuysOnlyWhatSavesACraft(t *testing.T) {
+	hide := Recipe{Item: 20, Per: 2, Reagents: []Reagent{{Item: 21, Qty: 1}}}
+	pants := Recipe{Item: 1, Per: 1, Reagents: []Reagent{{Item: 20, Qty: 1}}}
+	by := map[int64]Recipe{1: pants, 20: hide}
+	books := map[int64][]supply.Level{
+		20: {{P: 99, Q: 1}},
+		21: {{P: 200, Q: 100}},
+	}
+	if c, ok := BatchCost(books, pants, 10, by); !ok || c != 1000 {
+		t.Fatalf("10: got %d %v, want 1000 (five crafts)", c, ok)
+	}
+	if c, ok := BatchCost(books, pants, 9, by); !ok || c != 99+800 {
+		t.Fatalf("9: got %d %v, want 899 (buy one, four crafts)", c, ok)
+	}
+}

@@ -20,7 +20,7 @@ import (
 
 // CraftVersion is the batch costing's version: bump it when BatchCost or CraftPoint price batches
 // differently, so the collector rebuilds the history instead of judging new costs against old.
-const CraftVersion = 3
+const CraftVersion = 4
 
 const (
 	// craftWindow is how far back a batch's cost is compared: markets move fast and often fall, so
@@ -119,11 +119,12 @@ func (b batchBook) options(item, units int64, byItem map[int64]Recipe, path map[
 	return out
 }
 
-// mix gets units of item from b one step at a time: the next listing level when it costs no more
-// per unit than one more craft, otherwise one craft (its materials got the same way). Listings and
-// a craft's materials only get dearer as they are used, so each step takes the cheaper source,
-// and a batch neither source covers alone can be covered by both. Items on path are only bought.
-// On false, b is part used: callers mix on a clone.
+// mix gets units of item from b one craft's worth at a time: either buys the fewest listed units
+// that save one craft (a craft makes Per, so with 10 needed at 2 per craft, buying 1 saves none and
+// buying 2 saves one), or crafts once (its materials got the same way), whichever is cheaper.
+// Listings and a craft's materials only get dearer as they are used, so each step takes the
+// cheaper source, and a batch neither source covers alone can be covered by both. Items on path
+// are only bought. On false, b is part used: callers mix on a clone.
 func (b *batchBook) mix(item, units int64, byItem map[int64]Recipe, path map[int64]bool) (int64, bool) {
 	r, ok := byItem[item]
 	if !ok || path[item] {
@@ -146,14 +147,26 @@ func (b *batchBook) mix(item, units int64, byItem map[int64]Recipe, path map[int
 			}
 			cc += c
 		}
-		if lv := b.lv[item]; len(lv) > 0 && (!cok || lv[0].P*per <= cc) {
-			k := min(lv[0].Q, left)
-			c, _ := b.take(item, k) // k is listed
-			total, left = total+c, left-k
-			continue
-		}
 		if !cok {
-			return 0, false
+			// No craft left: the rest must be bought.
+			c, ok := b.take(item, left)
+			return total + c, ok
+		}
+		k := (left-1)%per + 1 // units whose purchase saves one craft
+		bb := b.clone()
+		if bc, ok := bb.take(item, k); ok && bc <= cc {
+			*b = bb
+			total, left = total+bc, left-k
+			// Crafting costs the same until a craft happens, so each further group of per units
+			// listed at a price where per of them cost no more than cc saves a craft too: buy them
+			// all at once instead of one step each.
+			if lv := b.lv[item]; len(lv) > 0 && lv[0].P*per <= cc {
+				if m := min(lv[0].Q, left) / per * per; m > 0 {
+					c, _ := b.take(item, m) // m is listed
+					total, left = total+c, left-m
+				}
+			}
+			continue
 		}
 		*b = cb
 		total, left = total+cc, left-per
