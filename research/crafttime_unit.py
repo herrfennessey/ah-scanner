@@ -31,9 +31,41 @@ def test_next_up_only():
     assert batch_cost(book((8170, 5, 10, False), (8170, 7, 10)), r, 1, {}) == (35, True)
 
 
-def test_vendor_only_skipped():
-    r = rec(1, (8170, 5), (2321, 1))
-    assert batch_cost(book((8170, 5, 10)), r, 1, {}, vendor_only={2321}) == (25, True)
+def test_never_listed_reagent_unbuyable():
+    # an item never listed on the house is not free: nothing says a vendor sells it
+    r = rec(1, (8170, 5), (274030, 1))
+    assert batch_cost(book((8170, 5, 10)), r, 1, {}, vendor_only={274030}) == (0.0, False)
+
+
+def test_unlisted_intermediate_crafted():
+    # a catalogued intermediate never listed on the house is crafted, not priced at 0
+    rugged = rec(15564, (8170, 5))
+    mystic = rec(252487, (15564, 1))
+    by = {15564: rugged, 252487: mystic}
+    assert batch_cost(book((8170, 5, 10)), mystic, 1, by, vendor_only={15564}) == (25, True)
+
+
+def test_replay_gold_and_log_savings():
+    hist = [100.0, 110, 120, 130, 140] * 34  # 170 h
+    T = np.arange(len(hist) + 30) * H
+    s = pd.Series(hist + [140.0, 100.0] + [120.0] * 28, index=T)
+    row = replay({1: s}, T, [20], split_ts=0).query("half == 'test'").iloc[0]
+    # decisions 168..175 h; their buys and baselines give a gold-weighted saving = sum(base - paid) / sum(base)
+    assert 'gold_saving_pct' in row and 'log_saving_pct' in row
+    assert row.gold_saving_pct > 0 and row.log_saving_pct > 0, row
+
+
+def test_spike_guard_rule():
+    hist = [100.0, 110, 120, 130, 140] * 34
+    T = np.arange(len(hist) + 30) * H
+    # 130 is no spike (<= 1.5 x the 120 median): the guard buys at once, where q=20 would wait
+    s = pd.Series(hist + [130.0, 100.0] + [math.nan] * 28, index=T)
+    g = replay({1: s}, T, [50], split_ts=0, mult=1.5).query("half == 'test'").iloc[0]
+    assert g.mean_saving_pct == 0 and g.missed == 0, g
+    # 250 is a spike: the guard waits and buys the 100 an hour later
+    s2 = pd.Series(hist[:-2] + [250.0, 100.0] + [120.0] * 30, index=T)
+    g2 = replay({1: s2}, T, [50], split_ts=0, mult=1.5).query("half == 'test'")
+    assert g2.iloc[0].mean_saving_pct > 0, g2
 
 
 def test_intermediate_min():

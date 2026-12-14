@@ -49,8 +49,8 @@ class _Book:
 def _need(bk, item, units, by_item, vendor_only, path):
     """Cost of `units` of item from bk: bought, or (for a catalogued product) crafted from its own
     reagents at this same scan, whichever is cheaper. Returns (cost, bk after) or (None, bk)."""
-    if item in vendor_only:
-        return 0.0, bk
+    # vendor_only (never listed on the house) gets no free pass: nothing on record says a vendor
+    # sells it, so unless it can be crafted the batch is not buyable (spec anti-goal).
     best = None
     b1 = bk.copy()
     c = b1.take(item, units)
@@ -79,8 +79,8 @@ def _craft(bk, recipe, crafts, by_item, vendor_only, path):
 
 def batch_cost(book_t, recipe, n, by_item, vendor_only=frozenset()):
     """Copper to buy every reagent for n crafts at one scan, and whether the listings cover it.
-    Catalogued intermediates cost min(buy, craft) at the same scan; vendor-only reagents are left
-    out. book_t may be a scan's rows or an already built _Book (left unchanged)."""
+    Catalogued intermediates cost min(buy, craft) at the same scan; a reagent that can be neither
+    bought nor crafted makes the batch unbuyable. book_t may be a scan's rows or an already built _Book (left unchanged)."""
     bk = book_t.copy() if isinstance(book_t, _Book) else _Book(book_t)
     c = _craft(bk, recipe, n, by_item, set(vendor_only), {int(recipe['item'])})
     return (0.0, False) if c is None else (c, True)
@@ -124,10 +124,14 @@ def _cuts(v, T, qs, min_days=3):
     return out
 
 
-def replay(costs, T, q_grid, split_ts, horizon_h=24):
+def replay(costs, T, q_grid, split_ts, horizon_h=24, mult=1.0):
     """Rule vs buying at once, per recipe x q x half. Decision times run from 7 days after the
     first scan to 24 h before the last; a time whose batch isn't buyable then is skipped (the
-    baseline can't craft either). Same rule as decide(), vectorised over the scans."""
+    baseline can't craft either). Same rule as decide(), vectorised over the scans. mult > 1 turns
+    it into a spike guard: buy unless the cost is over mult x the q-th percentile.
+    Savings: mean_saving_pct (the pre-registered per-decision mean), gold_saving_pct (gold saved /
+    gold the baseline spent) and log_saving_pct (mean of log(base / paid), symmetric in gains and
+    losses)."""
     T = np.asarray(T)
     dec = np.where((T >= T[0] + WINDOW) & (T <= T[-1] - horizon_h * H))[0]
     hend = np.searchsorted(T, T + horizon_h * H, side='left') - 1  # last scan inside [t, t + h)
@@ -138,13 +142,13 @@ def replay(costs, T, q_grid, split_ts, horizon_h=24):
         buy = ~np.isnan(v)
         for qi, q in enumerate(q_grid):
             k = cuts[:, qi]
-            ok = buy & (np.isnan(k) | (v <= np.where(np.isnan(k), np.inf, k)))
+            ok = buy & (np.isnan(k) | (v <= np.where(np.isnan(k), np.inf, k * mult)))
             nxt = np.full(len(T) + 1, len(T)); 
             for i in range(len(T) - 1, -1, -1):
                 nxt[i] = i if ok[i] else nxt[i + 1]
             for half in ('train', 'test'):
                 d = dec[(T[dec] < split_ts) if half == 'train' else (T[dec] >= split_ts)]
-                sav, n, miss, skip = [], 0, 0, 0
+                sav, base, paid, n, miss, skip = [], [], [], 0, 0, 0
                 for i in d:
                     if not buy[i]:
                         skip += 1; continue
@@ -156,8 +160,11 @@ def replay(costs, T, q_grid, split_ts, horizon_h=24):
                         miss += 1
                     else:
                         sav.append((v[i] - v[j]) / v[i] * 100 if v[i] > 0 else 0.0)
+                        base.append(v[i]); paid.append(v[j])
                 rows.append(dict(recipe=rid, q=q, half=half, decisions=n, skipped=skip, missed=miss,
-                                 mean_saving_pct=float(np.mean(sav)) if sav else np.nan))
+                                 mean_saving_pct=float(np.mean(sav)) if sav else np.nan,
+                                 gold_saving_pct=float((sum(base) - sum(paid)) / sum(base) * 100) if base else np.nan,
+                                 log_saving_pct=float(np.mean(np.log(np.array(base) / np.array(paid))) * 100) if base else np.nan))
     return pd.DataFrame(rows)
 
 
@@ -199,7 +206,7 @@ def costs_by_recipe(cache, recipes, n, by_item):
 
 
 def fixed_wait_saving(costs, T, split_ts, wait_h=12, horizon_h=24):
-    """Median across recipes of the mean saving from simply buying wait_h later (test half): how
+    """Median across recipes of the mean log saving from simply buying wait_h later (test half): how
     much of the rule's saving a drifting market would give anyway."""
     T = np.asarray(T)
     dec = np.where((T >= T[0] + WINDOW) & (T <= T[-1] - horizon_h * H) & (T >= split_ts))[0]
@@ -208,9 +215,9 @@ def fixed_wait_saving(costs, T, split_ts, wait_h=12, horizon_h=24):
     for s in costs.values():
         v = s.reindex(T).to_numpy(float)
         a, b = v[dec], v[j]
-        ok = ~np.isnan(a) & ~np.isnan(b) & (a > 0)
+        ok = ~np.isnan(a) & ~np.isnan(b) & (a > 0) & (b > 0)
         if ok.any():
-            meds.append(np.mean((a[ok] - b[ok]) / a[ok] * 100))
+            meds.append(np.mean(np.log(a[ok] / b[ok])) * 100)  # log: no skew from capped gains
     return float(np.median(meds)) if meds else np.nan
 
 
@@ -220,6 +227,12 @@ def gate(res, q):
     share = float((t.mean_saving_pct >= 0).mean()) if len(t) else np.nan
     miss = t.missed.sum() / max(t.decisions.sum(), 1)
     return med, share, miss, len(t)
+
+
+def extra(res, q):
+    """Report-only medians across recipes: gold-weighted and log savings."""
+    t = res[(res.q == q) & (res.half == 'test') & (res.decisions > 0)].dropna(subset=['mean_saving_pct'])
+    return float(t.gold_saving_pct.median()), float(t.log_saving_pct.median())
 
 
 def cheapest_blocks(s, split):
@@ -304,9 +317,12 @@ def main():
     allres, q_star, costs10 = [], None, None
     for n in (10, 20):
         costs = costs_by_recipe(cache, cand, n, by_item)
+        never = [k for k, v in costs.items() if v.isna().all()]
+        costs = {k: v for k, v in costs.items() if k not in never}
+        print(f'\nn={n}: {len(never)} recipes never buyable (a reagent never listed and not craftable), '
+              f'{len(costs)} timed')
         res = replay(costs, T, Q_GRID, SPLIT)
         res['n'] = n
-        res['vendor_excluded'] = res.recipe.map(lambda k: any(g['item'] in cache['vendor_only'] for g in cand[k]['reagents']))
         allres.append(res)
         if n == 10:
             costs10 = costs
@@ -322,13 +338,21 @@ def main():
               + ('' if n == 10 else ' (sensitivity, not the gate)'))
         for q in Q_GRID:
             m2, s2, mi2, _ = gate(res, q)
-            print(f'   q={q}: median {m2:.2f}%, share {s2:.0%}, missed {mi2:.1%}')
+            g2, l2 = extra(res, q)
+            print(f'   q={q}: median {m2:.2f}%, share {s2:.0%}, missed {mi2:.1%}; '
+                  f'report only: gold-weighted {g2:.2f}%, log {l2:.2f}%')
+        if n == 10:
+            sg = replay(costs, T, [50], SPLIT, mult=1.5)
+            m3, s3, mi3, _ = gate(sg, 50)
+            g3, l3 = extra(sg, 50)
+            print(f'   spike guard (buy unless over 1.5x the weekly median): median {m3:.2f}%, share {s3:.0%}, '
+                  f'missed {mi3:.1%}; gold-weighted {g3:.2f}%, log {l3:.2f}%')
     res = pd.concat(allres, ignore_index=True)
     os.makedirs(o.craft, exist_ok=True)
     res.to_csv(f'{o.craft}/results.csv', index=False)
 
     print(f'\ndrift check (test half, n=10): buying 12 h later regardless saves a median '
-          f'{fixed_wait_saving(costs10, T, SPLIT):.2f}% (a falling market rewards any waiting)')
+          f'{fixed_wait_saving(costs10, T, SPLIT):.2f}% (log; near 0 = no trend for waiting to ride)')
 
     stable = []
     for k, s in costs10.items():
