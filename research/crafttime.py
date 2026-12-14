@@ -110,11 +110,11 @@ def decide(costs, t, q, horizon_h=24):
     return None, None
 
 
-def _cuts(v, T, qs, min_days=3):
+def _cuts(v, T, qs, min_days=3, window=WINDOW):
     """For each scan i, the q-th percentiles of the buyable costs in [T[i] - 7 d, T[i]) (rows i,
     columns qs); NaN where they span under min_days (no signal: buy when buyable)."""
     out = np.full((len(T), len(qs)), np.nan)
-    lo = np.searchsorted(T, T - WINDOW, side='left')
+    lo = np.searchsorted(T, T - window, side='left')
     for i in range(len(T)):
         w = v[lo[i]:i]; tw = T[lo[i]:i]
         ok = ~np.isnan(w)
@@ -124,11 +124,13 @@ def _cuts(v, T, qs, min_days=3):
     return out
 
 
-def replay(costs, T, q_grid, split_ts, horizon_h=24, mult=1.0):
+def replay(costs, T, q_grid, split_ts, horizon_h=24, mult=1.0, window_d=7, min_days=3):
     """Rule vs buying at once, per recipe x q x half. Decision times run from 7 days after the
     first scan to 24 h before the last; a time whose batch isn't buyable then is skipped (the
     baseline can't craft either). Same rule as decide(), vectorised over the scans. mult > 1 turns
-    it into a spike guard: buy unless the cost is over mult x the q-th percentile.
+    it into a spike guard: buy unless the cost is over mult x the q-th percentile. window_d is the
+    look-back the percentile is taken over (decision times still start 7 days in, so windows compare
+    on the same decisions); min_days the history it needs before it says anything.
     Savings: mean_saving_pct (the pre-registered per-decision mean), gold_saving_pct (gold saved /
     gold the baseline spent) and log_saving_pct (mean of log(base / paid), symmetric in gains and
     losses)."""
@@ -138,7 +140,7 @@ def replay(costs, T, q_grid, split_ts, horizon_h=24, mult=1.0):
     rows = []
     for rid, s in costs.items():
         v = s.reindex(T).to_numpy(float)
-        cuts = _cuts(v, T, q_grid)
+        cuts = _cuts(v, T, q_grid, min_days, window_d * D)
         buy = ~np.isnan(v)
         for qi, q in enumerate(q_grid):
             k = cuts[:, qi]
@@ -342,6 +344,17 @@ def main():
             print(f'   q={q}: median {m2:.2f}%, share {s2:.0%}, missed {mi2:.1%}; '
                   f'report only: gold-weighted {g2:.2f}%, log {l2:.2f}%')
         if n == 10:
+            for wd, md in ((3, 1), (3, 2), (5, 2)):
+                r3 = replay(costs, T, [q_star], SPLIT, window_d=wd, min_days=md)
+                m4, s4, mi4, _ = gate(r3, q_star)
+                g4, l4 = extra(r3, q_star)
+                print(f'   window {wd} d (needs {md} d), q={q_star}: median {m4:.2f}%, share {s4:.0%}, '
+                      f'missed {mi4:.1%}; gold-weighted {g4:.2f}%, log {l4:.2f}%')
+                if wd == 3 and md == 1:
+                    for k, name in NAMED.items():
+                        if k in costs:
+                            rr = r3[(r3.recipe == k) & (r3.half == 'test')].iloc[0]
+                            print(f'      {name}: {rr.mean_saving_pct:.2f}% (gold {rr.gold_saving_pct:.2f}%)')
             sg = replay(costs, T, [50], SPLIT, mult=1.5)
             m3, s3, mi3, _ = gate(sg, 50)
             g3, l3 = extra(sg, 50)

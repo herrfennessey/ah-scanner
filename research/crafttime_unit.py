@@ -103,6 +103,19 @@ def test_fixed_wait_saving_sees_drift():
     assert m > 0, m
 
 
+def test_replay_window_3d_forgets_older_prices():
+    old = [1000.0] * (4 * 24)                       # days 0-3: an old, much higher market
+    recent = [100.0, 110, 120, 130, 140] * 15       # 75 h of the current market
+    T = np.arange(len(old) + len(recent) + 30) * H  # decisions from 168 h
+    s = pd.Series(old + recent[:72] + [125.0, 100.0] + [120.0] * 30 + recent[:1], index=T)
+    s = s.iloc[:len(T)]
+    w7 = replay({1: s}, T, [50], split_ts=0).query("half == 'test'").iloc[0]
+    w3 = replay({1: s}, T, [50], split_ts=0, window_d=3, min_days=1).query("half == 'test'").iloc[0]
+    # 7 d: the old 1000s lift the median, 125 looks cheap, it buys at once; 3 d: 125 is over the
+    # 120 median, it waits an hour for the 100
+    assert w7.mean_saving_pct < w3.mean_saving_pct, (w7, w3)
+
+
 def series(vals, start=0, step=H):
     return pd.Series(vals, index=start + step * np.arange(len(vals)), dtype=float)
 
