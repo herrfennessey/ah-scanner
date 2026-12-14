@@ -1521,7 +1521,9 @@ function craftCell(g) {
   if (!g) return `<span class="none">—</span>`;
   const pct = g.state === "short" || g.state === "new" ? "" : ` <span class="sub-num">${craftPct(g)}</span>`;
   const title = `${CRAFT_TITLE[g.state] || ""}${g.median ? `. Batch of ${g.crafts}: ${plainMoney(g.cost)} now, 3-day median ${plainMoney(g.median)}` : ""}`;
-  return `<span class="${g.state === "craft" ? "pos" : g.state === "wait" ? "neg" : "none"}" title="${esc(title)}">${esc(CRAFT_LABEL[g.state] || g.state)}</span>${pct}`;
+  // A signal hours old (the Horde feed stalled) says so rather than passing for current.
+  const old = g.at && Date.now() / 1000 - g.at > 2 * 3600 ? ` <span class="sub-num" title="Judged at the last Horde scan with prices">${esc(ago(g.at))}</span>` : "";
+  return `<span class="${g.state === "craft" ? "pos" : g.state === "wait" ? "neg" : "none"}" title="${esc(title)}">${esc(CRAFT_LABEL[g.state] || g.state)}</span>${pct}${old}`;
 }
 const plainMoney = (c) => (c / 10000).toFixed(2).replace(/\.?0+$/, "") + "g";
 function profDetail(r, d, items) {

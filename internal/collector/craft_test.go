@@ -29,11 +29,19 @@ func TestCraftBatchFor(t *testing.T) {
 // Six days of hourly Horde scans with Rugged Leather listed (sold out at the last one). The first
 // refresh stores only the last 4 days; the next scan adds itself and drops the oldest point.
 func TestRefreshCraftBackfillsAndAppends(t *testing.T) {
+	st, now := craftFixture(t)
+	ctx := context.Background()
+	leather := listing.Listing{AuctionID: 1, ItemID: 8170, Quantity: 200, UnitPrice: 50, TimeLeft: listing.VeryLong}
+	testRefreshCraft(t, ctx, st, now, leather)
+}
+
+func craftFixture(t *testing.T) (*store.Store, time.Time) {
+	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "ahc.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	t.Cleanup(func() { st.Close() })
 	ctx := context.Background()
 	st.UpsertHouse(ctx, 113, "Horde Auction House", "horde")
 	now := time.Now().Truncate(time.Hour)
@@ -52,6 +60,10 @@ func TestRefreshCraftBackfillsAndAppends(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return st, now
+}
+
+func testRefreshCraft(t *testing.T, ctx context.Context, st *store.Store, now time.Time, leather listing.Listing) {
 	cfg := config.Craft{Batch: 10}
 	tm, err := RefreshCraft(ctx, st, cfg, 113, now, 30)
 	if err != nil {
@@ -93,11 +105,58 @@ func TestRefreshCraftBackfillsAndAppends(t *testing.T) {
 }
 
 func TestAddonCrafts(t *testing.T) {
-	got := AddonCrafts(map[int64]profession.Timing{252487: {State: "craft", Pct: -0.12, Crafts: 10}})
+	at := time.Unix(1_800_000_000, 0)
+	got := AddonCrafts(map[int64]profession.Timing{252487: {State: "craft", Pct: -0.12, Crafts: 10, At: at.Unix()}}, at)
 	if c := got[252487]; c.State != "craft" || c.Pct != -0.12 || c.Crafts != 10 || len(got) != 1 {
 		t.Fatalf("got %+v", got)
 	}
-	if AddonCrafts(nil) == nil {
+	if AddonCrafts(nil, at) == nil {
 		t.Fatal("nil map: want empty")
+	}
+}
+
+// A new batch size must not be judged against history priced for the old one: the history is
+// rebuilt, so every point is priced at the new size.
+func TestRefreshCraftRebuildsOnBatchChange(t *testing.T) {
+	st, now := craftFixture(t)
+	ctx := context.Background()
+	if _, err := RefreshCraft(ctx, st, config.Craft{Batch: 10}, 113, now, 30); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RefreshCraft(ctx, st, config.Craft{Batch: 20}, 113, now, 30); err != nil {
+		t.Fatal(err)
+	}
+	ps, _ := st.CraftPoints(ctx, 113, 0)
+	for _, p := range ps[:len(ps)-1] {
+		var m map[string]int64
+		json.Unmarshal(p.Data, &m)
+		if m["15564"] != 20*5*50 {
+			t.Fatalf("point %d priced %d, want %d (20 crafts)", p.TS, m["15564"], 20*5*50)
+		}
+	}
+	if len(ps) < 95 {
+		t.Fatalf("%d points after the rebuild, want ~96", len(ps))
+	}
+}
+
+func TestRefreshCraftTimingsCarryTheirTime(t *testing.T) {
+	st, now := craftFixture(t)
+	tm, err := RefreshCraft(context.Background(), st, config.Craft{Batch: 10}, 113, now, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := tm[15564]; g.At != now.Unix() {
+		t.Fatalf("At %d, want the newest scan %d", g.At, now.Unix())
+	}
+}
+
+func TestAddonCraftsDropsStale(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	got := AddonCrafts(map[int64]profession.Timing{
+		1: {State: "craft", At: now.Unix() - 3600},
+		2: {State: "craft", At: now.Unix() - 7*3600},
+	}, now)
+	if _, ok := got[1]; !ok || len(got) != 1 {
+		t.Fatalf("got %+v, want only the fresh one", got)
 	}
 }

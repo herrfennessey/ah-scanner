@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/herrfennessey/ah-scanner/internal/config"
@@ -25,6 +26,20 @@ func RefreshCraft(ctx context.Context, st *store.Store, cfg config.Craft, house 
 	last, err := st.LastCraftPoint(ctx, house)
 	if err != nil {
 		return nil, err
+	}
+	// Points priced with another batch size or costing version would be judged against costs that
+	// mean something else: start the history again.
+	sig := craftSignature(cfg)
+	key := fmt.Sprintf("craft.signature.%d", house)
+	old, err := st.Meta(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if old != sig {
+		last = 0
+		if err := st.ReplaceCraftPoints(ctx, house, 0, nil); err != nil {
+			return nil, fmt.Errorf("craft history reset: %w", err)
+		}
 	}
 	// Redo the last hour too: a scan's halves can land in separate batches.
 	since := max(last-3600, keep)
@@ -56,6 +71,11 @@ func RefreshCraft(ctx context.Context, st *store.Store, cfg config.Craft, house 
 		}
 	}
 	// Points strictly after keep, as ScanTimes lists them (so a backfill and a later prune agree).
+	if old != sig {
+		if err := st.SetMeta(ctx, key, sig); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := st.PruneCraftHistory(ctx, house, keep+1); err != nil {
 		return nil, fmt.Errorf("craft history: %w", err)
 	}
@@ -66,10 +86,29 @@ func RefreshCraft(ctx context.Context, st *store.Store, cfg config.Craft, house 
 	return profession.Timings(ps, cfg.BatchFor)
 }
 
-// AddonCrafts converts the craft signal for the addon file.
-func AddonCrafts(t map[int64]profession.Timing) map[int64]report.AddonCraft {
+// craftSignature names what the stored costs were priced with: the costing version and every
+// profession's batch size.
+func craftSignature(cfg config.Craft) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "v%d", profession.CraftVersion)
+	for _, p := range profession.All() {
+		fmt.Fprintf(&b, " %s=%d", p.Key, cfg.BatchFor(p.Key))
+	}
+	return b.String()
+}
+
+// craftFresh is how old a craft signal may be in the addon file: a stalled Horde feed or a failing
+// refresh must not leave "craft now" standing on old prices inside a freshly stamped file.
+const craftFresh = 6 * 3600
+
+// AddonCrafts converts the craft signal for the addon file, leaving out signals judged more than
+// craftFresh before now.
+func AddonCrafts(t map[int64]profession.Timing, now time.Time) map[int64]report.AddonCraft {
 	out := make(map[int64]report.AddonCraft, len(t))
 	for id, g := range t {
+		if g.At < now.Unix()-craftFresh {
+			continue
+		}
 		out[id] = report.AddonCraft{State: g.State, Pct: g.Pct, Crafts: g.Crafts}
 	}
 	return out

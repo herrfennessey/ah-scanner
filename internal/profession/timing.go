@@ -15,6 +15,10 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
+// CraftVersion is the batch costing's version: bump it when BatchCost or CraftPoint price batches
+// differently, so the collector rebuilds the history instead of judging new costs against old.
+const CraftVersion = 1
+
 const (
 	// craftWindow is how far back a batch's cost is compared: markets move fast and often fall, so
 	// a week lags (the replay: 4.7% saved with 3 days, 3.5% with 7).
@@ -134,6 +138,7 @@ type Timing struct {
 	Median int64   `json:"median"` // over the past 3 days
 	Pct    float64 `json:"pct"`    // (Cost - Median) / Median
 	Since  int64   `json:"since"`  // oldest point the median used
+	At     int64   `json:"at"`     // the scan it judges (the newest point)
 }
 
 // TimeCraft judges the newest point of hist (ascending by time) against the median of the buyable
@@ -144,7 +149,7 @@ func TimeCraft(hist []Point, crafts int64) Timing {
 		return g
 	}
 	now := hist[len(hist)-1]
-	g.Cost = now.Cost
+	g.Cost, g.At = now.Cost, now.TS
 	var w []int64
 	var first, last int64
 	for _, p := range hist[:len(hist)-1] {

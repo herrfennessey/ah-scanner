@@ -244,7 +244,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 				if err != nil {
 					return fmt.Errorf("rebuild craft: %w", err)
 				}
-				ad.Crafts = collector.AddonCrafts(tm)
+				ad.Crafts = collector.AddonCrafts(tm, time.Unix(ad.Generated, 0))
 				if err := st.SaveAddonCache(ctx, ad.Generated, ad.Lua()); err != nil {
 					return fmt.Errorf("rebuild addon: %w", err)
 				}

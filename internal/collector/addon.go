@@ -23,7 +23,7 @@ func (c *Collector) RefreshAddon(ctx context.Context, deals *report.FlipInputs) 
 	if err != nil {
 		return fmt.Errorf("addon data: %w", err)
 	}
-	d.Crafts = AddonCrafts(c.crafts)
+	d.Crafts = AddonCrafts(c.crafts, at)
 	b := d.Lua()
 	if err := c.Store.SaveAddonCache(ctx, d.Generated, b); err != nil {
 		return fmt.Errorf("addon cache: %w", err)

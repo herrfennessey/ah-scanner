@@ -64,6 +64,7 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 		cs := time.Now()
 		tm, err := RefreshCraft(ctx, c.Store, c.Cfg.Craft, house, time.Now(), c.Cfg.AuctionRetentionDays)
 		if err != nil {
+			c.crafts = nil // never leave an old signal in a fresh addon file
 			c.Log.Error("craft refresh", "err", err)
 		} else {
 			c.crafts = tm
