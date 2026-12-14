@@ -540,3 +540,34 @@ func TestMaxUnitsLimitsAPlan(t *testing.T) {
 		t.Fatalf("the 2-unit lot is over a 1-unit cap: %+v", f)
 	}
 }
+
+func TestMoreGoldNeverHidesAFlip(t *testing.T) {
+	// A small, sure relist: two dumped at 10s under a 35s market that sells 300 a day, about 40s
+	// to make. More gold can only add flips: you can still do this one with 500g.
+	it := FlipItem{Item: 11, Name: "Small Gimme", Houses: map[string]*FlipStat{
+		"horde": {Fair: g(0.35), Min: g(0.1), Sales: 400, SalesPerDay: 60, RobustPerDay: 300,
+			Book: []FlipLevel{{g(0.1), 2}, {g(0.35), 30}, {g(0.4), 20}}},
+	}}
+	poor := plan([]FlipItem{it}, 40)
+	if len(poor) != 1 || poor[0].Expected >= 5000 {
+		t.Fatalf("want one flip under 50s at 40g: %+v", poor)
+	}
+	for _, gold := range []float64{80, 160, 500, 5000} {
+		if rich := plan([]FlipItem{it}, gold); len(rich) != 1 {
+			t.Errorf("at %vg the %s flip (%s expected) is gone", gold, it.Name, Gold(poor[0].Expected))
+		}
+	}
+}
+
+func TestTooSmallIsNotNeedsMoreGold(t *testing.T) {
+	// The same gimme at a tenth of the price makes about 3s: under the floor, with gold to spare.
+	it := FlipItem{Item: 12, Name: "Tiny Gimme", Houses: map[string]*FlipStat{
+		"horde": {Fair: g(0.035), Min: g(0.01), Sales: 400, SalesPerDay: 60, RobustPerDay: 300,
+			Book: []FlipLevel{{g(0.01), 2}, {g(0.035), 30}, {g(0.04), 20}}},
+	}}
+	f, fn, _ := PlanFlips(&FlipInputs{Houses: []FlipHouse{horde, bw, ally}, Items: []FlipItem{it}}, FlipOptions{Gold: g(500)})
+	r := fn["horde → horde"]
+	if len(f) != 0 || r == nil || r.TooSmall != 1 || r.OverBudget != 0 {
+		t.Fatalf("want it counted as too small, not as needing gold: %+v %+v", f, r)
+	}
+}

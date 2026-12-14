@@ -563,7 +563,7 @@ type FlipOptions struct {
 	MaxShare  float64
 	MinROI    float64
 	MinSales  float64 // separate sales per day
-	MinProfit int64   // default 0.25% of gold, between 10s and 50s
+	MinProfit int64   // default minProfit, whatever the gold
 	Volatile  bool    // allow items whose price swings, whatever the play
 	// SellBlackwater allows reselling on Blackwater (from the style).
 	SellBlackwater bool
@@ -578,6 +578,11 @@ type FlipOptions struct {
 
 	plays []Play
 }
+
+// minProfit is the least a flip must make to be shown. It doesn't grow with the gold: what a
+// small flip costs is the time to buy and post it, the same at any budget, and a floor that grew
+// with gold hid flips a richer player could still do while most of the gold sat unused.
+const minProfit = 1000 // 10s
 
 func (o FlipOptions) withDefaults() FlipOptions {
 	if o.Gold <= 0 {
@@ -594,8 +599,7 @@ func (o FlipOptions) withDefaults() FlipOptions {
 	}
 	o.SellBlackwater = o.SellBlackwater || p.SellBlackwater
 	if o.MinProfit <= 0 {
-		// Scales gently: a quick, sure 50s is worth showing whatever the budget.
-		o.MinProfit = min(5000, max(1000, o.Gold/400))
+		o.MinProfit = minProfit
 	}
 	if o.AllyEdge <= 0 {
 		o.AllyEdge = 0.05
@@ -679,7 +683,8 @@ type FlipFunnel struct {
 	Unproven     int `json:"unproven"`          // nobody recently paid the resale price
 	Deposit      int `json:"deposit_too_high"`  // relist rounds and unsold stock would eat the profit
 	NoGap        int `json:"no_profitable_gap"` // nothing cheap enough for the margin
-	OverBudget   int `json:"needs_more_gold"`   // gap exists but not within this budget/profit floor
+	OverBudget   int `json:"needs_more_gold"`   // a gap exists, but not one this budget can buy
+	TooSmall     int `json:"too_small"`         // affordable, but makes less than the profit floor
 	Passed       int `json:"passed"`
 }
 
@@ -742,6 +747,8 @@ func PlanFlips(in *FlipInputs, o FlipOptions) ([]Flip, map[string]*FlipFunnel, i
 					fn.NoGap++
 				case "budget":
 					fn.OverBudget++
+				case "small":
+					fn.TooSmall++
 				}
 			}
 		}
@@ -857,7 +864,7 @@ func marketCeiling(s *FlipStat, o playOptions) int64 {
 
 // reasonStage orders the rejection reasons by how far the item got: when no play works, the
 // funnel shows the reason of the play that got furthest.
-var reasonStage = map[string]int{"slow": 0, "falling": 1, "unproven": 2, "gap": 3, "deposit": 4, "budget": 5}
+var reasonStage = map[string]int{"slow": 0, "falling": 1, "unproven": 2, "gap": 3, "small": 4, "deposit": 5, "budget": 6}
 
 // bestPlay plans the item with every play the style allows and keeps the one expected to make
 // the most (then the quickest): an attentive player can always do what a less attentive one
@@ -1047,7 +1054,7 @@ func playOutlook(s *FlipStat, houseFront *FrontStat, sell FlipHouse, o playOptio
 }
 
 // planOne decides one item on one route for one play. reason is "" (a flip), "slow", "gap",
-// "budget", "falling", "unproven" or "deposit".
+// "budget", "small", "falling", "unproven" or "deposit".
 func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, houseFront *FrontStat, maxSpend int64, o playOptions) (Flip, string) {
 	window := o.p.WindowHours / 24
 	r, reason := resaleTerms(it, s, buy, sell, kind, ally, o)
@@ -1178,7 +1185,7 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 		return Flip{}, "gap"
 	}
 	if profit < o.MinProfit {
-		return Flip{}, "budget"
+		return Flip{}, "small"
 	}
 	if why == "" {
 		if kind == "relist" {
