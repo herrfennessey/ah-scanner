@@ -20,7 +20,7 @@ import (
 
 // CraftVersion is the batch costing's version: bump it when BatchCost or CraftPoint price batches
 // differently, so the collector rebuilds the history instead of judging new costs against old.
-const CraftVersion = 2
+const CraftVersion = 3
 
 const (
 	// craftWindow is how far back a batch's cost is compared: markets move fast and often fall, so
@@ -32,10 +32,10 @@ const (
 
 // BatchCost is what buying every material for crafts crafts of r costs at one scan, through
 // books (cheapest first), and whether the listings cover it all. Each listing is used once across
-// the whole craft tree. A material that is itself a catalogued product (byItem) is bought or
-// crafted at the same scan, whichever makes the whole batch cheapest: every combination is tried,
-// so crafting one material never uses up listings another needs when buying it would cover the
-// batch. One that can be neither bought nor crafted makes the batch unbuyable. books is not changed.
+// the whole craft tree. A material that is itself a catalogued product (byItem) is bought, crafted,
+// or partly both at the same scan, whichever makes the whole batch cheapest: every combination is
+// tried, so crafting one material never uses up listings another needs when buying it would cover
+// the batch. One that can be neither bought nor crafted makes the batch unbuyable. books is not changed.
 func BatchCost(books map[int64][]supply.Level, r Recipe, crafts int64, byItem map[int64]Recipe) (int64, bool) {
 	b := batchBook{lv: books} // options only ever take from a clone
 	var best int64
@@ -102,23 +102,63 @@ type choice struct {
 	b    batchBook
 }
 
-// options lists every way to get units of item from b: buying them, and each way of crafting them
-// (never an item already being crafted further up, path).
+// options lists the ways to get units of item from b: buying them all, and (never for an item
+// already being crafted further up, path) mixing buying and crafting the cheapest way (mix).
 func (b batchBook) options(item, units int64, byItem map[int64]Recipe, path map[int64]bool) []choice {
 	var out []choice
 	c := b.clone()
 	if cost, ok := c.take(item, units); ok {
 		out = append(out, choice{cost, c})
 	}
-	if r, ok := byItem[item]; ok && !path[item] {
-		p := map[int64]bool{item: true}
-		for k := range path {
-			p[k] = true
+	if _, ok := byItem[item]; ok && !path[item] {
+		m := b.clone()
+		if cost, ok := m.mix(item, units, byItem, path); ok {
+			out = append(out, choice{cost, m})
 		}
-		per := max(r.Per, 1)
-		out = append(out, b.reagents(r.Reagents, (units+per-1)/per, byItem, p)...)
 	}
 	return out
+}
+
+// mix gets units of item from b one step at a time: the next listing level when it costs no more
+// per unit than one more craft, otherwise one craft (its materials got the same way). Listings and
+// a craft's materials only get dearer as they are used, so each step takes the cheaper source,
+// and a batch neither source covers alone can be covered by both. Items on path are only bought.
+// On false, b is part used: callers mix on a clone.
+func (b *batchBook) mix(item, units int64, byItem map[int64]Recipe, path map[int64]bool) (int64, bool) {
+	r, ok := byItem[item]
+	if !ok || path[item] {
+		return b.take(item, units)
+	}
+	p := map[int64]bool{item: true}
+	for k := range path {
+		p[k] = true
+	}
+	per := max(r.Per, 1)
+	var total int64
+	for left := units; left > 0; {
+		cb := b.clone()
+		cc, cok := int64(0), true
+		for _, x := range r.Reagents {
+			c, ok := cb.mix(x.Item, x.Qty, byItem, p)
+			if !ok {
+				cok = false
+				break
+			}
+			cc += c
+		}
+		if lv := b.lv[item]; len(lv) > 0 && (!cok || lv[0].P*per <= cc) {
+			k := min(lv[0].Q, left)
+			c, _ := b.take(item, k) // k is listed
+			total, left = total+c, left-k
+			continue
+		}
+		if !cok {
+			return 0, false
+		}
+		*b = cb
+		total, left = total+cc, left-per
+	}
+	return total, true
 }
 
 // reagents lists every way to get all of xs for crafts crafts from b.

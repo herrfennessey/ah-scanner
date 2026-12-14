@@ -234,3 +234,36 @@ func TestBatchCostKeepsAFeasiblePath(t *testing.T) {
 		t.Fatalf("got %d %v, want 170 (craft the tunics)", c, ok)
 	}
 }
+
+// An intermediate can be partly bought and partly crafted (Codex's Fine Leather Tunic case, with
+// made-up items): neither 15 listed cured hides nor 15 crafted ones cover 30, both together do.
+func TestBatchCostBuysSomeAndCraftsTheRest(t *testing.T) {
+	hide := Recipe{Item: 20, Per: 1, Reagents: []Reagent{{Item: 21, Qty: 1}, {Item: 22, Qty: 1}}}
+	tunic := Recipe{Item: 2, Per: 1, Reagents: []Reagent{{Item: 20, Qty: 3}, {Item: 11, Qty: 6}, {Item: 12, Qty: 4}}}
+	by := map[int64]Recipe{2: tunic, 20: hide}
+	books := map[int64][]supply.Level{
+		20: {{P: 1, Q: 15}},
+		21: {{P: 1, Q: 15}},
+		22: {{P: 1, Q: 15}},
+		11: {{P: 1, Q: 60}},
+		12: {{P: 1, Q: 40}},
+	}
+	if c, ok := BatchCost(books, tunic, 10, by); !ok || c != 15+30+60+40 {
+		t.Fatalf("got %d %v, want 145", c, ok)
+	}
+}
+
+// A few cheap intermediates listed are bought and the rest crafted, when that beats either alone:
+// 4 kits at 10, then 50 each; crafting one costs 30.
+func TestBatchCostMixesWhenCheaper(t *testing.T) {
+	kit := Recipe{Item: 20, Per: 1, Reagents: []Reagent{{Item: 21, Qty: 3}}}
+	mystic := Recipe{Item: 1, Per: 1, Reagents: []Reagent{{Item: 20, Qty: 1}}}
+	by := map[int64]Recipe{1: mystic, 20: kit}
+	books := map[int64][]supply.Level{
+		20: {{P: 10, Q: 4}, {P: 50, Q: 100}},
+		21: {{P: 10, Q: 1000}},
+	}
+	if c, ok := BatchCost(books, mystic, 10, by); !ok || c != 4*10+6*30 {
+		t.Fatalf("got %d %v, want 220 (buy 4, craft 6)", c, ok)
+	}
+}
