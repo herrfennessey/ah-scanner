@@ -3,6 +3,7 @@ package listing
 import (
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -83,5 +84,32 @@ func TestVariantBonusListsSorted(t *testing.T) {
 	}
 	if got[0].Variant != "b10:30" {
 		t.Fatalf("variant %q", got[0].Variant)
+	}
+}
+
+// Blizzard's gear bodies occasionally carry an auction with no bid, buyout or unit_price
+// (3 of 131,273 on Alliance, 2026-12-14). One such auction must not fail the snapshot.
+func TestParseSkipsRarePricelessGear(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"auctions":[`)
+	for i := 1; i <= 200; i++ {
+		b.WriteString(`{"id":` + strconv.Itoa(i) + `,"item":{"id":5},"buyout":10,"quantity":1,"time_left":"LONG"},`)
+	}
+	b.WriteString(`{"id":999,"item":{"id":14774},"quantity":1,"time_left":"LONG"}]}`)
+	got, err := ParseAll(strings.NewReader(b.String()), Gear)
+	if err != nil {
+		t.Fatalf("one priceless auction failed the snapshot: %v", err)
+	}
+	if len(got) != 200 {
+		t.Fatalf("got %d listings, want 200 (the priceless one skipped)", len(got))
+	}
+}
+
+// Many priceless auctions means the format changed: that must still fail loudly.
+func TestParseManyPricelessGearFails(t *testing.T) {
+	body := `{"auctions":[{"id":1,"item":{"id":5},"buyout":10,"quantity":1,"time_left":"LONG"},` +
+		`{"id":2,"item":{"id":6},"quantity":1,"time_left":"LONG"}]}`
+	if _, err := ParseAll(strings.NewReader(body), Gear); err == nil || !strings.Contains(err.Error(), "buyout|bid") {
+		t.Fatalf("want a buyout|bid error, got %v", err)
 	}
 }

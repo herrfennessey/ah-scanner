@@ -58,6 +58,15 @@ type rawAuction struct {
 	TimeLeft  *string  `json:"time_left"`
 }
 
+// maxPricelessPct is the share of a gear body allowed to have no bid, buyout or unit_price.
+// Blizzard sends the odd one (3 of 131,273 on Alliance, 2026-12-14); those are skipped, since
+// nothing can be priced or sold from them. More than this means the format changed, and the
+// snapshot fails.
+const maxPricelessPct = 1
+
+// errPriceless marks a gear auction with no price field at all.
+var errPriceless = errors.New("missing required field(s) buyout|bid")
+
 // ErrNoAuctions means the body had no "auctions" array at the top level.
 var ErrNoAuctions = errors.New(`body has no top-level "auctions" array`)
 
@@ -69,6 +78,8 @@ func Parse(r io.Reader, kind Kind, fn func(Listing) error) (int, error) {
 		return 0, err
 	}
 	n := 0
+	priceless := 0
+	var firstPriceless error
 	found := false
 	for dec.More() {
 		tok, err := dec.Token()
@@ -90,11 +101,18 @@ func Parse(r io.Reader, kind Kind, fn func(Listing) error) (int, error) {
 		for dec.More() {
 			var ra rawAuction
 			if err := dec.Decode(&ra); err != nil {
-				return n, fmt.Errorf("auction #%d: %w", n, err)
+				return n, fmt.Errorf("auction #%d: %w", n+priceless, err)
 			}
 			l, err := convert(ra, kind)
+			if errors.Is(err, errPriceless) {
+				if priceless == 0 {
+					firstPriceless = fmt.Errorf("auction #%d: %w", n+priceless, err)
+				}
+				priceless++
+				continue
+			}
 			if err != nil {
-				return n, fmt.Errorf("auction #%d: %w", n, err)
+				return n, fmt.Errorf("auction #%d: %w", n+priceless, err)
 			}
 			if err := fn(l); err != nil {
 				return n, err
@@ -110,6 +128,9 @@ func Parse(r io.Reader, kind Kind, fn func(Listing) error) (int, error) {
 	}
 	if !found {
 		return 0, ErrNoAuctions
+	}
+	if priceless*100 > (n+priceless)*maxPricelessPct {
+		return n, fmt.Errorf("%d of %d auctions have no price, first %w", priceless, n+priceless, firstPriceless)
 	}
 	return n, nil
 }
@@ -149,11 +170,11 @@ func convert(ra rawAuction, kind Kind) (Listing, error) {
 	if kind == Commodity && ra.UnitPrice == nil {
 		missing = append(missing, "unit_price")
 	}
-	if kind == Gear && ra.Buyout == nil && ra.Bid == nil && ra.UnitPrice == nil {
-		missing = append(missing, "buyout|bid")
-	}
 	if len(missing) > 0 {
 		return Listing{}, fmt.Errorf("missing required field(s) %s", strings.Join(missing, ", "))
+	}
+	if kind == Gear && ra.Buyout == nil && ra.Bid == nil && ra.UnitPrice == nil {
+		return Listing{}, errPriceless
 	}
 	l := Listing{
 		AuctionID: *ra.ID,
