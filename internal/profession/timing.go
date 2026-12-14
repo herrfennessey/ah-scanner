@@ -20,7 +20,7 @@ import (
 
 // CraftVersion is the batch costing's version: bump it when BatchCost or CraftPoint price batches
 // differently, so the collector rebuilds the history instead of judging new costs against old.
-const CraftVersion = 1
+const CraftVersion = 2
 
 const (
 	// craftWindow is how far back a batch's cost is compared: markets move fast and often fall, so
@@ -32,12 +32,20 @@ const (
 
 // BatchCost is what buying every material for crafts crafts of r costs at one scan, through
 // books (cheapest first), and whether the listings cover it all. Each listing is used once across
-// the whole craft tree. A material that is itself a catalogued product (byItem) costs the cheaper of
-// buying its whole quantity or crafting it at the same scan; one that can be neither bought nor
-// crafted makes the batch unbuyable. books is not changed.
+// the whole craft tree. A material that is itself a catalogued product (byItem) is bought or
+// crafted at the same scan, whichever makes the whole batch cheapest: every combination is tried,
+// so crafting one material never uses up listings another needs when buying it would cover the
+// batch. One that can be neither bought nor crafted makes the batch unbuyable. books is not changed.
 func BatchCost(books map[int64][]supply.Level, r Recipe, crafts int64, byItem map[int64]Recipe) (int64, bool) {
-	b := batchBook{lv: books} // need() only ever takes from a clone
-	return b.craft(r, crafts, byItem, map[int64]bool{r.Item: true})
+	b := batchBook{lv: books} // options only ever take from a clone
+	var best int64
+	found := false
+	for _, c := range b.reagents(r.Reagents, crafts, byItem, map[int64]bool{r.Item: true}) {
+		if !found || c.cost < best {
+			best, found = c.cost, true
+		}
+	}
+	return best, found
 }
 
 // batchBook is the books as a batch uses them up. take replaces an item's levels instead of
@@ -88,41 +96,43 @@ func (b batchBook) take(item, units int64) (int64, bool) {
 	return cost, true
 }
 
-func (b *batchBook) need(item, units int64, byItem map[int64]Recipe, path map[int64]bool) (int64, bool) {
-	var best int64
-	var bestBook batchBook
-	found := false
-	c1 := b.clone()
-	if c, ok := c1.take(item, units); ok {
-		best, bestBook, found = c, c1, true
+// choice is one way to get materials: what it costs and the books it leaves.
+type choice struct {
+	cost int64
+	b    batchBook
+}
+
+// options lists every way to get units of item from b: buying them, and each way of crafting them
+// (never an item already being crafted further up, path).
+func (b batchBook) options(item, units int64, byItem map[int64]Recipe, path map[int64]bool) []choice {
+	var out []choice
+	c := b.clone()
+	if cost, ok := c.take(item, units); ok {
+		out = append(out, choice{cost, c})
 	}
 	if r, ok := byItem[item]; ok && !path[item] {
-		per := max(r.Per, 1)
-		c2 := b.clone()
 		p := map[int64]bool{item: true}
 		for k := range path {
 			p[k] = true
 		}
-		if c, ok := c2.craft(r, (units+per-1)/per, byItem, p); ok && (!found || c < best) {
-			best, bestBook, found = c, c2, true
-		}
+		per := max(r.Per, 1)
+		out = append(out, b.reagents(r.Reagents, (units+per-1)/per, byItem, p)...)
 	}
-	if found {
-		*b = bestBook
-	}
-	return best, found
+	return out
 }
 
-func (b *batchBook) craft(r Recipe, crafts int64, byItem map[int64]Recipe, path map[int64]bool) (int64, bool) {
-	var total int64
-	for _, x := range r.Reagents {
-		c, ok := b.need(x.Item, x.Qty*crafts, byItem, path)
-		if !ok {
-			return 0, false
-		}
-		total += c
+// reagents lists every way to get all of xs for crafts crafts from b.
+func (b batchBook) reagents(xs []Reagent, crafts int64, byItem map[int64]Recipe, path map[int64]bool) []choice {
+	if len(xs) == 0 {
+		return []choice{{0, b}}
 	}
-	return total, true
+	var out []choice
+	for _, o := range b.options(xs[0].Item, xs[0].Qty*crafts, byItem, path) {
+		for _, rest := range o.b.reagents(xs[1:], crafts, byItem, path) {
+			out = append(out, choice{o.cost + rest.cost, rest.b})
+		}
+	}
+	return out
 }
 
 // Point is a batch's cost at one scan; Cost -1 means the listings couldn't cover it.

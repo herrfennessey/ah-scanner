@@ -209,3 +209,28 @@ func TestApplyTimingIgnoresUnlistedDirectMaterial(t *testing.T) {
 		t.Fatalf("got %+v", g)
 	}
 }
+
+// Crafting an intermediate must not starve a later material when buying it would cover the batch
+// (Codex's Hillman's Leather Vest case, with made-up items): the tunics are cheaper to craft, but
+// that uses every hide, so they are bought instead.
+func TestBatchCostKeepsAFeasiblePath(t *testing.T) {
+	tunic := Recipe{Item: 2, Per: 1, Reagents: []Reagent{{Item: 10, Qty: 1}, {Item: 11, Qty: 6}, {Item: 12, Qty: 6}}}
+	vest := Recipe{Item: 1, Per: 1, Reagents: []Reagent{{Item: 2, Qty: 1}, {Item: 10, Qty: 2}, {Item: 12, Qty: 2}}}
+	by := map[int64]Recipe{1: vest, 2: tunic}
+	books := map[int64][]supply.Level{
+		2:  {{P: 100, Q: 10}},
+		10: {{P: 1, Q: 30}},
+		11: {{P: 1, Q: 60}},
+		12: {{P: 1, Q: 60}},
+	}
+	c, ok := BatchCost(books, vest, 10, by)
+	if !ok || c != 1040 {
+		t.Fatalf("got %d %v, want 1040 (buy the tunics)", c, ok)
+	}
+	// With hides and thread to spare, crafting the tunics is cheaper: 10×13 + 20 + 20.
+	books[10] = []supply.Level{{P: 1, Q: 40}}
+	books[12] = []supply.Level{{P: 1, Q: 80}}
+	if c, ok := BatchCost(books, vest, 10, by); !ok || c != 170 {
+		t.Fatalf("got %d %v, want 170 (craft the tunics)", c, ok)
+	}
+}
