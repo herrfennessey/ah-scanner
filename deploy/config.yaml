@@ -2,6 +2,7 @@
 # the environment (/opt/ahc/.env on the NUC, .envrc locally):
 #   BLIZZARD_CLIENT_ID, BLIZZARD_CLIENT_SECRET   Blizzard API client
 #   AHC_MCP_TOKEN                                optional bearer token required on /mcp
+#   AHC_ALERT_URL                                optional push alert URL (overrides alert.url)
 region: eu
 ruleset_id: 1            # every ruleset id returns the same houses today; keep configurable
 houses:
@@ -55,8 +56,10 @@ deposit_rate: 0.20          # deposit = vendor sell price × this for an 8h list
                             # (2h 5%, 24h 60%; Blackwater 5×), from 179 Journalator postings
 
 alert:
-  url: ""                   # ntfy topic URL or Home Assistant webhook; empty = no push alerts
+  url: ""                   # ntfy topic URL or Home Assistant webhook; empty = no push alerts.
+                            # Set AHC_ALERT_URL in .env instead: a public ntfy topic's name is its password
   after_fail: 3             # consecutive failed cycles before alerting
+  click: ""                 # web UI as your phone reaches it (e.g. http://nuc:4653); tapping an alert opens it
 
 # Supply tab (Durotar Supply and Logistics). The API doesn't say what a writ's Coin Pouch holds;
 # these are copper estimates from guides (Journeyman ~22–45s, Expert ~50–90s, Artisan ~75s).

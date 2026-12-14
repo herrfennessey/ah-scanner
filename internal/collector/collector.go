@@ -500,27 +500,15 @@ func (c *Collector) maybeAlert(ctx context.Context) {
 	if msg == "" {
 		return
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Cfg.Alert.URL, strings.NewReader(msg))
-	if err != nil {
-		c.Status.UndoAlert()
-		return
+	p := Push{Title: "ahc collector", Body: msg, Priority: 4, Tags: []string{"warning"}, Page: "#/status"}
+	if msg == recoveredMessage {
+		p.Priority, p.Tags = 3, []string{"white_check_mark"}
 	}
-	req.Header.Set("Title", "ahc collector")
-	// A hung alert endpoint must not stall the collect loop.
-	resp, err := alertClient.Do(req)
-	if err != nil {
-		c.Log.Warn("alert failed, will retry next cycle", "err", err)
-		c.Status.UndoAlert()
-		return
-	}
-	resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		c.Log.Warn("alert rejected, will retry next cycle", "status", resp.StatusCode)
+	if err := c.push(ctx, p); err != nil {
+		c.Log.Warn("alert not delivered, will retry next cycle", "err", err)
 		c.Status.UndoAlert()
 	}
 }
-
-var alertClient = &http.Client{Timeout: 15 * time.Second}
 
 // waitUntil sleeps until the wall-clock time t. It waits in chunks of at most 30 s and re-reads
 // the clock each time: Go timers run on a monotonic clock that stops while the host is
