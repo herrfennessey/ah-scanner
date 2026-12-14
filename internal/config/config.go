@@ -85,8 +85,14 @@ func (c Craft) BatchFor(prof string) int64 {
 }
 
 type Alert struct {
-	URL       string `yaml:"url"`        // ntfy topic URL or Home Assistant webhook; POSTed a plain-text message
+	// URL is an ntfy topic URL or Home Assistant webhook, POSTed a plain-text message with ntfy's
+	// Title/Priority/Tags/Click headers. Env AHC_ALERT_URL overrides it: a public ntfy topic is
+	// readable by anyone who knows its name, so keep it out of the (public) repo.
+	URL       string `yaml:"url"`
 	AfterFail int    `yaml:"after_fail"` // consecutive failed cycles before alerting (default 3)
+	// Click is the web UI's base address as the phone sees it (e.g. http://nuc:4653); tapping
+	// an alert opens the matching page there. Empty = alerts open nothing.
+	Click string `yaml:"click"`
 }
 
 // Schedule holds standard 5-field cron expressions, evaluated in Europe/Berlin. Collect may
@@ -223,6 +229,10 @@ func Load(path string) (Config, error) {
 	c.ClientID = os.Getenv("BLIZZARD_CLIENT_ID")
 	c.ClientSecret = os.Getenv("BLIZZARD_CLIENT_SECRET")
 	c.MCPToken = os.Getenv("AHC_MCP_TOKEN")
+	if v := os.Getenv("AHC_ALERT_URL"); v != "" {
+		c.Alert.URL = v
+	}
+	c.Alert.Click = strings.TrimRight(c.Alert.Click, "/")
 	for name, expr := range map[string]string{"collect": c.Schedule.Collect, "nightly": c.Schedule.Nightly} {
 		if name == "collect" && IsFollow(expr) {
 			continue
