@@ -72,6 +72,7 @@ function AHC.CraftLine(data, itemID, now)
     if pct == 0 then return "AHC: Craft now (at the 3-day median)" end
     return ("AHC: Craft now (%d%% under 3-day median)"):format(pct)
   elseif c.st == "wait" then
+    if pct == 0 then return "AHC: Wait to craft (just over 3-day median)" end
     return ("AHC: Wait to craft (%d%% over 3-day median)"):format(pct)
   elseif c.st == "noprofit" then
     return "AHC: Cheap to craft, no profit"

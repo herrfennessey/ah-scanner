@@ -1512,7 +1512,11 @@ const CRAFT_TITLE = {
   short: "Not enough listed on Horde to buy the whole batch now",
   new: "Less than a day of batch prices to compare with",
 };
-const craftPct = (g) => g.median ? `${g.pct <= 0 ? "−" : "+"}${Math.abs(Math.round(g.pct * 100))}%` : "";
+const craftPct = (g) => {
+  if (!g.median) return "";
+  const p = Math.abs(g.pct * 100);
+  return `${g.pct <= 0 ? "−" : "+"}${p < 1 ? p.toFixed(1) : Math.round(p)}%`;
+};
 function craftCell(g) {
   if (!g) return `<span class="none">—</span>`;
   const pct = g.state === "short" || g.state === "new" ? "" : ` <span class="sub-num">${craftPct(g)}</span>`;

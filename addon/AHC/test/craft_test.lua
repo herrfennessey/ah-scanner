@@ -19,6 +19,7 @@ local data = {v = 2, generated = now, start = now, cut = {}, items = {},
     [4] = {st = "short", p = 0, n = 10},
     [5] = {st = "new", p = 0, n = 10},
     [6] = {st = "craft", p = 0, n = 10},
+    [7] = {st = "wait", p = 0.004, n = 10},
   }}
 
 eq("craft", AHC.CraftLine(data, 1, now), "AHC: Craft now (12% under 3-day median)")
@@ -27,6 +28,7 @@ eq("noprofit", AHC.CraftLine(data, 3, now), "AHC: Cheap to craft, no profit")
 eq("short: no line", AHC.CraftLine(data, 4, now), nil)
 eq("new: no line", AHC.CraftLine(data, 5, now), nil)
 eq("at the median", AHC.CraftLine(data, 6, now), "AHC: Craft now (at the 3-day median)")
+eq("barely over", AHC.CraftLine(data, 7, now), "AHC: Wait to craft (just over 3-day median)")
 eq("unknown item: no line", AHC.CraftLine(data, 99, now), nil)
 eq("stale data: no line", AHC.CraftLine(data, 1, now + 6 * 3600 + 1), nil)
 eq("no crafts table: no line", AHC.CraftLine({generated = now, items = {}}, 1, now), nil)
