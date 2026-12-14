@@ -563,7 +563,7 @@ type FlipOptions struct {
 	MaxShare  float64
 	MinROI    float64
 	MinSales  float64 // separate sales per day
-	MinProfit int64   // default minProfit, whatever the gold
+	MinProfit int64   // default MinProfitFloor, whatever the gold
 	Volatile  bool    // allow items whose price swings, whatever the play
 	// SellBlackwater allows reselling on Blackwater (from the style).
 	SellBlackwater bool
@@ -579,10 +579,11 @@ type FlipOptions struct {
 	plays []Play
 }
 
-// minProfit is the least a flip must make to be shown. It doesn't grow with the gold: what a
+// MinProfitFloor is the least a flip must make unless FlipOptions.MinProfit asks for more (the
+// Flips page and API ask for 1g). It doesn't grow with the gold: what a
 // small flip costs is the time to buy and post it, the same at any budget, and a floor that grew
 // with gold hid flips a richer player could still do while most of the gold sat unused.
-const minProfit = 1000 // 10s
+const MinProfitFloor = 1000 // 10s
 
 func (o FlipOptions) withDefaults() FlipOptions {
 	if o.Gold <= 0 {
@@ -599,7 +600,7 @@ func (o FlipOptions) withDefaults() FlipOptions {
 	}
 	o.SellBlackwater = o.SellBlackwater || p.SellBlackwater
 	if o.MinProfit <= 0 {
-		o.MinProfit = minProfit
+		o.MinProfit = MinProfitFloor
 	}
 	if o.AllyEdge <= 0 {
 		o.AllyEdge = 0.05

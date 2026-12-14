@@ -475,3 +475,22 @@ func TestRestoProfileFollowsLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestReaderFlipDefaults(t *testing.T) {
+	o := readerOptions(400000, "casual", 30, 0, -1)
+	if o.MaxUnits != 500 || o.MinProfit != 10000 {
+		t.Errorf("defaults: max units %d, min profit %d; want 500 and 1g", o.MaxUnits, o.MinProfit)
+	}
+	o = readerOptions(400000, "casual", 30, 40, 2500)
+	if o.MaxUnits != 40 || o.MinProfit != 2500 {
+		t.Errorf("asked for 40 units and 25s, got %d and %d", o.MaxUnits, o.MinProfit)
+	}
+	for _, mp := range []int64{0, 100} { // 0 and 1s: both the planner's 10s floor
+		if o = readerOptions(400000, "casual", 30, 0, mp); o.MinProfit != 1000 {
+			t.Errorf("min profit %d: got %d, want the 10s floor", mp, o.MinProfit)
+		}
+	}
+	if o = readerOptions(400000, "casual", 30, 5000, -1); o.MaxUnits != 500 {
+		t.Errorf("max units 5000: got %d, want the 500 ceiling", o.MaxUnits)
+	}
+}

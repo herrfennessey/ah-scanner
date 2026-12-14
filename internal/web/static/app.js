@@ -803,11 +803,11 @@ function renderFlips() {
           <small id="gold-note"></small>
         </div>
         <div class="gold-control">
-          <label for="units-num">Most you'll carry</label>
+          <label for="profit-num">Minimum profit</label>
           <div class="gold-row">
-            <span class="gold-input"><input id="units-num" inputmode="numeric" placeholder="no cap" value="${store.get("maxUnits", 0) || ""}"><span>units</span></span>
+            <span class="gold-input"><input id="profit-num" inputmode="decimal" placeholder="1" value="${minProfitGold()}"><span>g</span></span>
           </div>
-          <small id="units-note">Whole lots, best gold per unit first.</small>
+          <small id="profit-note">Per flip. At most 500 units a plan.</small>
         </div>
         <div class="risk-control" role="radiogroup" aria-label="How you trade">
           <span class="risk-label">How you trade</span>
@@ -851,9 +851,10 @@ function renderFlips() {
   };
   range.addEventListener("input", () => set(toGold(+range.value), "range"));
   num.addEventListener("input", () => { const v = parseFloat(num.value); if (v > 0) set(v, "num"); });
-  $("#units-num").addEventListener("input", (e) => {
-    const n = Math.max(0, Math.floor(parseFloat(e.target.value) || 0));
-    store.set("maxUnits", n);
+  $("#profit-num").addEventListener("input", (e) => {
+    const v = e.target.value.trim() === "" ? 1 : parseFloat(e.target.value);
+    if (!(v >= 0)) return; // half-typed: keep the last value
+    store.set("minProfit", v);
     refresh();
   });
   document.querySelectorAll("[data-style]").forEach((b) => b.addEventListener("click", () => {
@@ -911,12 +912,15 @@ function toast(html) {
   el._t = setTimeout(() => el.classList.remove("show"), 12000);
 }
 
+// The least a flip must make, in gold: 1g unless set on the page (the server never goes under 10s).
+const minProfitGold = () => { const v = +store.get("minProfit", 1); return v >= 0 ? v : 1; };
+
 let flipsSeq = 0;
 async function loadFlips(gold, style, fromScan = false) {
   const seq = ++flipsSeq;
   if (!fromScan) live.want = { gold, style };
   let r;
-  try { r = await api(`/api/flips?gold=${gold}&style=${style}&limit=30&max_units=${store.get("maxUnits", 0) || 0}`); }
+  try { r = await api(`/api/flips?gold=${gold}&style=${style}&limit=30&min_profit=${minProfitGold()}`); }
   catch (err) {
     const out = $("#flips-out");
     if (out && seq === flipsSeq) out.innerHTML = emptyState("No flips yet", esc(err.message));
