@@ -62,3 +62,9 @@ alert:
 # these are copper estimates from guides (Journeyman ~22–45s, Expert ~50–90s, Artisan ~75s).
 # supply:
 #   coin_pouch: {journeyman: 3300, expert: 7000, artisan: 7500}
+
+# Professions "craft now" signal: a recipe's batch (every material for this many crafts, bought at
+# once) is judged against its median cost over the past 3 days.
+craft:
+  batch: 10                 # crafts per batch
+  batch_by_profession: {cooking: 20}   # you cook in bigger batches

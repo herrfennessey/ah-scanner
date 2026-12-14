@@ -72,3 +72,6 @@ CREATE TABLE IF NOT EXISTS addon_cache (id INTEGER PRIMARY KEY CHECK (id = 1), c
 
 -- best price of each Supply route at every scan, for the Supply charts (one JSON point per scan)
 CREATE TABLE IF NOT EXISTS supply_history (house_id INT, ts INT, data TEXT, PRIMARY KEY (house_id, ts));
+-- each scan's whole-batch material cost per craftable product (JSON {product id: copper, -1 = the
+-- listings couldn't cover it}), a few days, for the Professions page's "craft now" signal.
+CREATE TABLE IF NOT EXISTS craft_history (house_id INT, ts INT, data TEXT, PRIMARY KEY (house_id, ts));

@@ -14,10 +14,6 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
-// defaultTarget is the profit per craft the page prices a listing for unless asked otherwise:
-// 50 silver, the user's Turtle Scale Helm example.
-const defaultTarget = 5000
-
 // maxTarget bounds the target profit (100,000g), far above any craft and far below overflow.
 const maxTarget = 1_000_000_000
 
@@ -59,7 +55,7 @@ func (s *Server) apiProfessions(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, errUnknown("profession", key))
 		return
 	}
-	target := int64(defaultTarget)
+	target := int64(profession.DefaultTarget)
 	if t := r.URL.Query().Get("target"); t != "" {
 		v, err := strconv.ParseInt(t, 10, 64)
 		if err != nil || v < 0 || v > maxTarget {
@@ -102,11 +98,18 @@ func (s *Server) apiProfessions(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
+	tm, err := s.craftTimings(ctx, mats.ID)
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	o := profession.Opts{Houses: houses, DepositRate: s.Cfg.DepositRate, Target: target}
+	rows := profession.Rows(p, m, o)
+	profession.ApplyTiming(rows, tm, o)
 	writeJSON(w, professionView{
 		Profession: p.Key, Name: p.Name, ClientBuild: profession.ClientBuild, APIBuild: profession.APIBuild,
 		Houses: houses, DepositHours: 8, DepositRate: s.Cfg.DepositRate, Target: target, AsOf: newest,
-		Rows:  profession.Rows(p, m, profession.Opts{Houses: houses, DepositRate: s.Cfg.DepositRate, Target: target}),
-		Items: m.Info,
+		Rows: rows, Items: m.Info,
 	})
 }
 
@@ -146,6 +149,40 @@ func (s *Server) professionMarket(ctx context.Context, p profession.Profession, 
 	}
 	c = v.(profCached)
 	return c.m, c.houses, nil
+}
+
+// craftCached is the craft signal as of the newest craft history point (the collector writes one
+// after each scan, so the snapshot generation would go stale before it lands).
+type craftCached struct {
+	last int64
+	t    map[int64]profession.Timing
+}
+
+// craftTimings reads the last 4 days of batch costs on the materials house and judges each
+// recipe at the newest point.
+func (s *Server) craftTimings(ctx context.Context, house int64) (map[int64]profession.Timing, error) {
+	last, err := s.Store.LastCraftPoint(ctx, house)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	c := s.craftCache
+	s.mu.Unlock()
+	if c.t != nil && c.last == last {
+		return c.t, nil
+	}
+	ps, err := s.Store.CraftPoints(ctx, house, last-4*86400+1)
+	if err != nil {
+		return nil, err
+	}
+	t, err := profession.Timings(ps, s.Cfg.Craft.BatchFor)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.craftCache = craftCached{last, t}
+	s.mu.Unlock()
+	return t, nil
 }
 
 type unknownErr struct{ what, v string }

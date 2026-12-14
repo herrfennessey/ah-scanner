@@ -40,6 +40,7 @@ type Server struct {
 	flipCache  *report.FlipInputs
 	houseCache cachedHouses
 	profCache  map[string]profCached // Professions page markets by profession, until the next scan
+	craftCache craftCached           // the craft signal, until the next craft history point
 	// One rebuild of a house's rows or the flip inputs at a time: an item page asks for every
 	// house at once, and each would otherwise rebuild the same rows on its own.
 	group singleflight.Group

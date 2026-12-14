@@ -963,6 +963,72 @@ func (s *Store) SupplyPoints(ctx context.Context, houseID, since int64) ([]json.
 	return out, rows.Err()
 }
 
+// CraftPoint is one scan's batch costs, as raw JSON.
+type CraftPoint struct {
+	TS   int64
+	Data []byte
+}
+
+// LastCraftPoint returns the time of a house's newest craft cost point (0 if none).
+func (s *Store) LastCraftPoint(ctx context.Context, houseID int64) (int64, error) {
+	var t int64
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(ts),0) FROM craft_history WHERE house_id=?`, houseID).Scan(&t)
+	return t, err
+}
+
+// ReplaceCraftPoints deletes a house's craft cost points after since and stores points (ts → JSON)
+// in one transaction.
+func (s *Store) ReplaceCraftPoints(ctx context.Context, houseID, since int64, points map[int64][]byte) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM craft_history WHERE house_id=? AND ts > ?`, houseID, since); err != nil {
+		return err
+	}
+	ins, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO craft_history (house_id, ts, data) VALUES (?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer ins.Close()
+	for t, b := range points {
+		if _, err := ins.ExecContext(ctx, houseID, t, string(b)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// CraftPoints returns a house's craft cost points since since (inclusive), oldest first.
+func (s *Store) CraftPoints(ctx context.Context, houseID, since int64) ([]CraftPoint, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT ts, data FROM craft_history WHERE house_id=? AND ts >= ? ORDER BY ts`, houseID, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CraftPoint
+	for rows.Next() {
+		var p CraftPoint
+		var d string
+		if err := rows.Scan(&p.TS, &d); err != nil {
+			return nil, err
+		}
+		p.Data = []byte(d)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// PruneCraftHistory deletes a house's craft cost points older than before.
+func (s *Store) PruneCraftHistory(ctx context.Context, houseID, before int64) (int64, error) {
+	r, err := s.DB.ExecContext(ctx, `DELETE FROM craft_history WHERE house_id=? AND ts<?`, houseID, before)
+	if err != nil {
+		return 0, err
+	}
+	return r.RowsAffected()
+}
+
 // SaveAddonCache stores the precomputed addon file (opaque bytes to the store).
 func (s *Store) SaveAddonCache(ctx context.Context, computedAt int64, data []byte) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO addon_cache (id, computed_at, data) VALUES (1, ?, ?)

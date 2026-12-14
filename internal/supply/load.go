@@ -89,13 +89,23 @@ type sale struct{ ts, units int64 }
 // Source holds a house's supply-relevant listings and static data, so the plan can be priced
 // at any scan since it was loaded without going back to the database.
 type Source struct {
-	names    map[int64]string
-	meta     map[int64]ItemInfo
-	byName   map[string][]int64
-	fills    map[int64]string
-	reps     map[int64]int
-	pouch    map[string]int64
-	auctions []auc
+	names  map[int64]string
+	meta   map[int64]ItemInfo
+	byName map[string][]int64
+	fills  map[int64]string
+	reps   map[int64]int
+	pouch  map[string]int64
+	books  Books
+}
+
+// Books rebuilds a house's order book, for some items, at any scan since it was loaded.
+type Books struct{ auctions []auc }
+
+// LoadBooks reads the listings of items on houseID needed to rebuild their order books at scans
+// after since (0 = all retained history).
+func LoadBooks(ctx context.Context, db *sql.DB, houseID, since int64, items map[int64]bool) (*Books, error) {
+	b := &Books{}
+	return b, b.load(ctx, db, houseID, since, items)
 }
 
 // Load reads everything needed to price the plan at scans after since (0 = all retained
@@ -177,7 +187,7 @@ func Load(ctx context.Context, db *sql.DB, houseID, since int64, pouch map[strin
 			addName(strings.TrimPrefix(n, "Craftsman's Writ: "))
 		}
 	}
-	return s, s.loadAuctions(ctx, db, houseID, since, want)
+	return s, s.books.load(ctx, db, houseID, since, want)
 }
 
 func (s *Source) loadFills(ctx context.Context, db *sql.DB) error {
@@ -209,7 +219,7 @@ func (s *Source) loadFills(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-func (s *Source) loadAuctions(ctx context.Context, db *sql.DB, houseID, since int64, want map[int64]bool) error {
+func (s *Books) load(ctx context.Context, db *sql.DB, houseID, since int64, want map[int64]bool) error {
 	if len(want) == 0 {
 		return nil
 	}
@@ -269,6 +279,11 @@ func (s *Source) loadAuctions(ctx context.Context, db *sql.DB, houseID, since in
 // Counting back from the end needs only sales after t, which retention keeps for any listing
 // still open or closed after the retention cutoff (it may have pruned earlier ones).
 func (s *Source) At(t int64) Inputs {
+	return Inputs{Prices: &BookPrices{Books: s.books.At(t), ByName: s.byName}, Fills: s.fills, Names: s.names, Rep: s.reps, Pouch: s.pouch}
+}
+
+// At returns each item's order book as it stood at scan time t, cheapest first (see Source.At).
+func (s *Books) At(t int64) map[int64][]Level {
 	type lv struct{ item, price int64 }
 	qty := map[lv]int64{}
 	for _, a := range s.auctions {
@@ -292,7 +307,7 @@ func (s *Source) At(t int64) Inputs {
 	for _, b := range books {
 		sort.Slice(b, func(i, j int) bool { return b[i].P < b[j].P })
 	}
-	return Inputs{Prices: &BookPrices{Books: books, ByName: s.byName}, Fills: s.fills, Names: s.names, Rep: s.reps, Pouch: s.pouch}
+	return books
 }
 
 // ViewAt prices the plan at scan time t with the display data the page needs.

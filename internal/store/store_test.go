@@ -342,3 +342,33 @@ func TestFlipHistory(t *testing.T) {
 		t.Fatalf("%+v", rows)
 	}
 }
+
+func TestCraftHistory(t *testing.T) {
+	st := open(t)
+	ctx := context.Background()
+	if err := st.ReplaceCraftPoints(ctx, 113, 0, map[int64][]byte{10: []byte(`{"1":10}`), 20: []byte(`{"1":20}`), 30: []byte(`{"1":30}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if last, err := st.LastCraftPoint(ctx, 113); err != nil || last != 30 {
+		t.Fatalf("last %d (%v), want 30", last, err)
+	}
+	if err := st.ReplaceCraftPoints(ctx, 113, 15, map[int64][]byte{20: []byte(`{"1":21}`), 40: []byte(`{"1":40}`)}); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := st.CraftPoints(ctx, 113, 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 2 || ps[0].TS != 20 || string(ps[0].Data) != `{"1":21}` || ps[1].TS != 40 {
+		t.Fatalf("points since 15: %+v (30 should be gone, 20 replaced)", ps)
+	}
+	if n, err := st.PruneCraftHistory(ctx, 113, 20); err != nil || n != 1 {
+		t.Fatalf("pruned %d (%v), want 1", n, err)
+	}
+	if ps, _ := st.CraftPoints(ctx, 113, 0); len(ps) != 2 || ps[0].TS != 20 {
+		t.Fatalf("after prune: %+v", ps)
+	}
+	if last, _ := st.LastCraftPoint(ctx, 116); last != 0 {
+		t.Fatalf("other house: %d", last)
+	}
+}

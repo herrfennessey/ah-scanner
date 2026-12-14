@@ -107,6 +107,7 @@ type Row struct {
 	Mats   []MatLine  `json:"mats"`
 	Vendor int64      `json:"vendor"` // product vendor sell price per unit
 	Houses []HouseRow `json:"houses"`
+	Timing *Timing    `json:"timing,omitempty"` // is now a cheap moment to buy a batch's materials
 }
 
 const minSales = 3

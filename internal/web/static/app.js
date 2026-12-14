@@ -1503,6 +1503,29 @@ function profProfit(h) {
   if (!h.has_profit) return `<span class="none" title="${esc(PROF_STATE[h.state] || "")}">${esc(PROF_STATE_SHORT[h.state] || "—")}</span>`;
   return `<span class="${h.profit > 0 ? "pos" : "neg"}">${money(h.profit)}</span>`;
 }
+// craftCell: is now a cheap moment to buy a batch's materials (its cost against the past 3 days).
+const CRAFT_LABEL = { craft: "Craft now", wait: "Wait", noprofit: "No profit", short: "Short", new: "New" };
+const CRAFT_TITLE = {
+  craft: "Buying every material for a batch now costs no more than its median over the past 3 days, and it clears your target profit",
+  wait: "A batch's materials cost more now than their median over the past 3 days",
+  noprofit: "Cheap now, but the product doesn't clear your target profit at this batch cost (or has no buyers' price)",
+  short: "Not enough listed on Horde to buy the whole batch now",
+  new: "Less than a day of batch prices to compare with",
+};
+const craftPct = (g) => {
+  if (!g.median) return "";
+  const p = Math.abs(g.pct * 100);
+  return `${g.pct <= 0 ? "−" : "+"}${p < 1 ? p.toFixed(1) : Math.round(p)}%`;
+};
+function craftCell(g) {
+  if (!g) return `<span class="none">—</span>`;
+  const pct = g.state === "short" || g.state === "new" ? "" : ` <span class="sub-num">${craftPct(g)}</span>`;
+  const title = `${CRAFT_TITLE[g.state] || ""}${g.median ? `. Batch of ${g.crafts}: ${plainMoney(g.cost)} now, 3-day median ${plainMoney(g.median)}` : ""}`;
+  // A signal hours old (the Horde feed stalled) says so rather than passing for current.
+  const old = g.at && Date.now() / 1000 - g.at > 2 * 3600 ? ` <span class="sub-num" title="Judged at the last Horde scan with prices">${esc(ago(g.at))}</span>` : "";
+  return `<span class="${g.state === "craft" ? "pos" : g.state === "wait" ? "neg" : "none"}" title="${esc(title)}">${esc(CRAFT_LABEL[g.state] || g.state)}</span>${pct}${old}`;
+}
+const plainMoney = (c) => (c / 10000).toFixed(2).replace(/\.?0+$/, "") + "g";
 function profDetail(r, d, items) {
   const mats = r.mats.map((m) => `<div>${count(m.qty)} × ${supplyLink(m.item, items[m.item]?.name || m.name || `Item #${m.item}`)}: ${m.ok ? money(m.cost) : `<span class="none">not enough listed</span>`}</div>`).join("");
   const houses = r.houses.map((h, i) => {
@@ -1519,7 +1542,10 @@ function profDetail(r, d, items) {
         ${vars.length ? `<dt>By suffix</dt><dd>${vars.slice(0, 8).map(([k, v]) => `${esc(k)}: ${num(v)}/d`).join(", ")}${vars.length > 8 ? `, +${vars.length - 8} more` : ""}</dd>` : ""}
       </dl></div>`;
   }).join("");
-  return `<div class="prof-detail-grid"><div><h4>Materials, bought on Horde</h4>${mats}<p class="fine">Vendor pays ${money(r.vendor * r.per)} for a craft's output.</p></div>${houses}</div>`;
+  const g = r.timing;
+  const batch = g && g.state !== "short" && g.median ? `<p class="fine">Batch of ${count(g.crafts)} crafts: ${money(g.cost)} now · 3-day median ${money(g.median)} (${craftPct(g)}), from ${ago(g.since)}.</p>`
+    : g && g.state === "short" ? `<p class="fine">Not enough listed on Horde for a batch of ${count(g.crafts)} now.</p>` : "";
+  return `<div class="prof-detail-grid"><div><h4>Materials, bought on Horde</h4>${mats}${batch}<p class="fine">Vendor pays ${money(r.vendor * r.per)} for a craft's output.</p></div>${houses}</div>`;
 }
 async function renderProfessions() {
   const gen = ++profGen;
@@ -1566,6 +1592,12 @@ async function renderProfessions() {
       case "below": return h.list ? h.units_at_or_below : -Infinity;
       case "bwprofit": return b.has_profit ? b.profit : -Infinity;
       case "bwsold": return b.sold_lo || 0;
+      case "craft": {
+        const g = r.timing;
+        if (!g) return Infinity;
+        const rank = { craft: 0, noprofit: 1, wait: 2, new: 3, short: 4 }[g.state] ?? 5;
+        return rank * 10 + (g.state === "short" || g.state === "new" ? 0 : Math.max(-5, Math.min(5, g.pct)));
+      }
       default: return h.has_profit ? h.profit : -Infinity;
     }
   };
@@ -1602,19 +1634,21 @@ async function renderProfessions() {
         <td data-label="Cost">${r.cost_ok ? money(r.cost) : `<span class="none" title="Not enough of a material listed on Horde">short</span>`}</td>
         <td data-label="Buyers paid">${money(h.list)}</td>
         <td data-label="Profit">${profProfit(h)}</td>
+        <td data-label="Craft">${craftCell(r.timing)}</td>
         <td data-label="ROI">${h.has_profit ? `${Math.round(h.roi * 100)}%` : "—"}</td>
         <td data-label="Sold/day">${num(h.sold_lo)}</td>
         <td data-label="Listed ≤ paid">${h.list ? count(h.units_at_or_below) : "—"}</td>
         ${bw ? `<td data-label="${esc(houseShort(bw))} profit">${profProfit(b)}</td><td data-label="${esc(houseShort(bw))} sold/day">${num(b && b.sold_lo)}</td>` : ""}
-      </tr>${open.has(key) ? `<tr class="prof-detail"><td colspan="${bw ? 11 : 9}">${profDetail(r, d, items)}</td></tr>` : ""}`;
+      </tr>${open.has(key) ? `<tr class="prof-detail"><td colspan="${bw ? 12 : 10}">${profDetail(r, d, items)}</td></tr>` : ""}`;
     }).join("");
     const asOf = d.houses.map((h) => `${esc(houseShort(h))} ${ago(h.as_of)}${h.partial ? " (today only)" : ""}`).join(", ");
     out.innerHTML = `
       <p class="fine">${count(rows.length)} of ${count(d.rows.length)} recipes. Click a recipe for its materials, break-even and the price for ${plain(d.target)} profit.</p>
       <div class="scroll-x"><table class="mini flips prof">
-        <thead><tr>${th("name", "Recipe")}${th("learn", "Learn", "Skill to learn it (Forever pattern list)")}${th("yellow", "Y / G / Gr", "Skill where it turns yellow, green, grey")}${th("cost", "Cost", "One craft's materials, bought through the Horde listings")}${th("list", "Paid", "Median of what buyers paid on Horde")}${th("profit", "Profit", "Per craft if it sells on the first post, after the cut")}${th("roi", "ROI")}${th("sold", "Sold/d", "Units sold per day on Horde, the tracker's lower bound")}${th("below", "≤ Paid", "Units listed at or below what buyers paid")}${bw ? th("bwprofit", `${esc(houseShort(bw))} profit`) + th("bwsold", "Sold/d") : ""}</tr></thead>
-        <tbody>${body || `<tr><td colspan="11">${emptyState("No recipes match", "Loosen the filters above.")}</td></tr>`}</tbody>
+        <thead><tr>${th("name", "Recipe")}${th("learn", "Learn", "Skill to learn it (Forever pattern list)")}${th("yellow", "Y / G / Gr", "Skill where it turns yellow, green, grey")}${th("cost", "Cost", "One craft's materials, bought through the Horde listings")}${th("list", "Paid", "Median of what buyers paid on Horde")}${th("profit", "Profit", "Per craft if it sells on the first post, after the cut")}${th("craft", "Craft", "Craft now: a batch's materials cost no more than their median over the past 3 days, and it clears your target profit")}${th("roi", "ROI")}${th("sold", "Sold/d", "Units sold per day on Horde, the tracker's lower bound")}${th("below", "≤ Paid", "Units listed at or below what buyers paid")}${bw ? th("bwprofit", `${esc(houseShort(bw))} profit`) + th("bwsold", "Sold/d") : ""}</tr></thead>
+        <tbody>${body || `<tr><td colspan="12">${emptyState("No recipes match", "Loosen the filters above.")}</td></tr>`}</tbody>
       </table></div>
+      <p class="fine">Craft now: buying every material for a batch now costs no more than the batch's median over the past 3 days, and it still clears your target profit.</p>
       <p class="fine">Materials are priced on Horde for every house. Buyers paid: the median purchase over 24 h (3 or more), else 7 days. Sold/day is the low end of the tracker's range: listings posted and bought between scans are never seen. Deposits come back on a sale; one ${d.deposit_hours} h post that doesn't sell loses ${+(100 * (d.deposit_rate || 0)).toFixed(1)}% of the vendor price${bw && bw.deposit_mult > 1 ? ` (${bw.deposit_mult}× on ${esc(houseShort(bw))})` : ""}, at least 1s. Recipes from the WoW Forever client ${esc(d.client_build)} and the Blizzard API; learn skills from the Warcraft Wiki. Data: ${asOf}.</p>`;
   };
   // Each load supersedes the last: a slower earlier response (an older target) is dropped.
@@ -1653,7 +1687,7 @@ async function renderProfessions() {
     const s = e.target.closest("th[data-sort]");
     if (s) {
       const k = s.dataset.sort;
-      f.dir = f.sort === k ? (f.dir === "asc" ? "desc" : "asc") : (k === "name" || k === "learn" || k === "yellow" || k === "cost" ? "asc" : "desc");
+      f.dir = f.sort === k ? (f.dir === "asc" ? "desc" : "asc") : (k === "name" || k === "learn" || k === "yellow" || k === "cost" || k === "craft" ? "asc" : "desc");
       f.sort = k; store.set("profSort", f.sort); store.set("profDir", f.dir);
       return draw();
     }

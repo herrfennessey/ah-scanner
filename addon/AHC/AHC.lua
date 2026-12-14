@@ -45,13 +45,23 @@ function AHC.Bought(itemLink, itemName)
   return ok and result or nil
 end
 
-local function hasLine(tip)
+-- hasLine: the tooltip already shows an AHC line starting with prefix (tooltips refresh and re-run
+-- the hook, so each line is added once).
+local function hasLine(tip, prefix)
   local name = tip:GetName()
   if not name then return false end
   for i = 1, tip:NumLines() do
     local fs = _G[name .. "TextLeft" .. i]
     local text = fs and fs:GetText()
-    if text and text:sub(1, 4) == "AHC:" then return true end
+    if text and text:sub(1, #prefix) == prefix then return true end
+  end
+  return false
+end
+
+local SELL_PREFIXES = {"AHC: Sell", "AHC: Hold"}
+local function hasSellLine(tip)
+  for _, p in ipairs(SELL_PREFIXES) do
+    if hasLine(tip, p) then return true end
   end
   return false
 end
@@ -70,17 +80,33 @@ local function itemName(itemLink)
   return name
 end
 
+-- craftLine adds whether now is a cheap moment to buy a batch's materials, on any tooltip of a
+-- product with a craft signal (the profession window, a link, your bags).
+local function craftLine(tip, id)
+  local line = AHC.CraftLine(AHC_DATA, id, time())
+  if line and not hasLine(tip, "AHC: Craft") and not hasLine(tip, "AHC: Wait to craft") and not hasLine(tip, "AHC: Cheap to craft") then
+    tip:AddLine(line, 1, 0.82, 0)
+    return true
+  end
+  return false
+end
+
 local function annotate(tip, itemLink)
   if not tip or not itemLink or not AHC_DATA then return end
   local id = tonumber(itemLink:match("item:(%d+)"))
-  if not id or not AHC_DATA.items or not AHC_DATA.items[id] or not inBags(id) then return end
-  local name = itemName(itemLink)
-  local verdict, untilT, house = AHC.Decide(AHC_DATA, id, time(), AHC.Bought(itemLink, name))
-  local line = AHC.Line(verdict, untilT, house, function(t) return date("%H:%M", t) end)
-  if line and not hasLine(tip) then
-    tip:AddLine(line, 1, 0.82, 0)
-    tip:Show()
+  if not id then return end
+  local shown = false
+  if AHC_DATA.items and AHC_DATA.items[id] and inBags(id) then
+    local name = itemName(itemLink)
+    local verdict, untilT, house = AHC.Decide(AHC_DATA, id, time(), AHC.Bought(itemLink, name))
+    local line = AHC.Line(verdict, untilT, house, function(t) return date("%H:%M", t) end)
+    if line and not hasSellLine(tip) then
+      tip:AddLine(line, 1, 0.82, 0)
+      shown = true
+    end
   end
+  if craftLine(tip, id) then shown = true end
+  if shown then tip:Show() end
 end
 
 -- Auctionator already dispatches item tooltips on this client (Journalator hooks it the same way);

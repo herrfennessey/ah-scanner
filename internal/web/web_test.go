@@ -367,7 +367,7 @@ func TestSpecGroupsMergeTreesPerGroup(t *testing.T) {
 }
 
 func TestProfessionsAPI(t *testing.T) {
-	srv, _ := fixture(t, "")
+	srv, st := fixture(t, "")
 	get := func(path string, v any) int {
 		t.Helper()
 		resp, err := http.Get(srv.URL + path)
@@ -379,6 +379,16 @@ func TestProfessionsAPI(t *testing.T) {
 			json.NewDecoder(resp.Body).Decode(v)
 		}
 		return resp.StatusCode
+	}
+	// 30 hours of Rugged Armor Kit batch costs at 2500, then 2000 now: cheap, but no buyers' price.
+	pts := map[int64][]byte{}
+	base := time.Now().Add(-31 * time.Hour).Unix()
+	for i := 0; i < 30; i++ {
+		pts[base+int64(i)*3600] = []byte(`{"15564":2500}`)
+	}
+	pts[base+30*3600] = []byte(`{"15564":2000}`)
+	if err := st.ReplaceCraftPoints(context.Background(), 113, 0, pts); err != nil {
+		t.Fatal(err)
 	}
 	var list []professionInfo
 	// Leatherworking first: the page picks it by default.
@@ -395,6 +405,12 @@ func TestProfessionsAPI(t *testing.T) {
 			Houses []struct {
 				State string `json:"state"`
 			} `json:"houses"`
+			Timing *struct {
+				State  string `json:"state"`
+				Crafts int64  `json:"crafts"`
+				Cost   int64  `json:"cost"`
+				Median int64  `json:"median"`
+			} `json:"timing"`
 		} `json:"rows"`
 		Target int64 `json:"target"`
 	}
@@ -414,6 +430,19 @@ func TestProfessionsAPI(t *testing.T) {
 	}
 	if c := get("/api/professions?prof=cooking", &cook); c != 200 || len(cook.Rows) != list[1].Recipes {
 		t.Fatalf("cooking: status %d, %d rows, want %d", c, len(cook.Rows), list[1].Recipes)
+	}
+	timed := 0
+	for _, r := range v.Rows {
+		if r.Timing == nil {
+			continue
+		}
+		timed++
+		if r.Item != 15564 || r.Timing.State != "noprofit" || r.Timing.Crafts != 10 || r.Timing.Cost != 2000 || r.Timing.Median != 2500 {
+			t.Errorf("timing for %d: %+v", r.Item, *r.Timing)
+		}
+	}
+	if timed != 1 {
+		t.Errorf("%d rows timed, want 1 (Rugged Armor Kit)", timed)
 	}
 	if c := get("/api/professions?prof=nope", nil); c != 404 {
 		t.Errorf("unknown profession: %d", c)
