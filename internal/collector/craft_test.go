@@ -10,6 +10,7 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/config"
 	"github.com/herrfennessey/ah-scanner/internal/listing"
 	"github.com/herrfennessey/ah-scanner/internal/profession"
+	"github.com/herrfennessey/ah-scanner/internal/report"
 	"github.com/herrfennessey/ah-scanner/internal/store"
 )
 
@@ -158,5 +159,38 @@ func TestAddonCraftsDropsStale(t *testing.T) {
 	}, now)
 	if _, ok := got[1]; !ok || len(got) != 1 {
 		t.Fatalf("got %+v, want only the fresh one", got)
+	}
+}
+
+// The addon reads the collector's signal, so a cheap batch nobody buys the product of must reach
+// it as "noprofit", as on the Professions page, never as "craft".
+func TestQualifyCraftsAppliesProfit(t *testing.T) {
+	st, now := craftFixture(t)
+	ctx := context.Background()
+	l := listing.Listing{AuctionID: 99, ItemID: 8170, Quantity: 200, UnitPrice: 50, TimeLeft: listing.VeryLong}
+	sn := store.Snapshot{HouseID: 113, Kind: listing.Commodity, FetchedAt: now.Unix() + 3600, SHA256: "next"}
+	if _, err := st.ApplySnapshot(ctx, sn, []listing.Listing{l}); err != nil {
+		t.Fatal(err)
+	}
+	tm, err := RefreshCraft(ctx, st, config.Craft{Batch: 10}, 113, now.Add(time.Hour), 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tm[15564].State != "craft" {
+		t.Fatalf("fixture: want a cheap batch, got %+v", tm[15564])
+	}
+	houses := []report.FlipHouse{{ID: 113, Faction: "horde", Cut: 0.05, Tracked: true}}
+	q, err := QualifyCrafts(ctx, st, houses, 0.15, 113, now.Add(time.Hour), tm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := q[15564]; g.State != "noprofit" || g.Cost != 2500 {
+		t.Fatalf("Rugged Armor Kit with no buyers: got %+v, want noprofit", g)
+	}
+	if tm[15564].State != "craft" {
+		t.Fatal("QualifyCrafts changed its input")
+	}
+	if len(q) != len(tm) {
+		t.Fatalf("%d signals out, %d in", len(q), len(tm))
 	}
 }

@@ -62,7 +62,12 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 	// Like the addon file, the craft signal is a side product: a failure is only logged.
 	if house := c.SupplyHouse(); house != 0 {
 		cs := time.Now()
-		tm, err := RefreshCraft(ctx, c.Store, c.Cfg.Craft, house, time.Now(), c.Cfg.AuctionRetentionDays)
+		now := time.Now()
+		tm, err := RefreshCraft(ctx, c.Store, c.Cfg.Craft, house, now, c.Cfg.AuctionRetentionDays)
+		if err == nil {
+			// The addon reads this signal: a cheap batch must also clear the page's default target.
+			tm, err = QualifyCrafts(ctx, c.Store, c.FlipHouses(), c.Cfg.DepositRate, house, now, tm)
+		}
 		if err != nil {
 			c.crafts = nil // never leave an old signal in a fresh addon file
 			c.Log.Error("craft refresh", "err", err)

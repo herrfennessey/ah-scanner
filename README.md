@@ -372,7 +372,8 @@ Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
 - **When to craft.** A product with a craft signal (Professions page, **Craft**) gets a second line
   on any of its tooltips, in your bags or not, e.g. in the profession window:
   `AHC: Craft now (12% under 3-day median)`, `AHC: Wait to craft (8% over 3-day median)` or
-  `AHC: Cheap to craft, no profit`. It judges buying every material for a batch at once. Once
+  `AHC: Cheap to craft, no profit`. It judges buying every material for a batch at once, and
+  "craft now" must clear the page's default 50s profit per craft. Once
   crafted, the Sell / Hold line says when to post.
 - **Holding past cost** (the floor after the cut and deposit is under what you paid) shows the
   window's end: only a new floor at the next sync can change that answer.

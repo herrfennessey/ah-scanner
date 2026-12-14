@@ -244,6 +244,13 @@ func run(ctx context.Context, cmd string, args []string) error {
 				if err != nil {
 					return fmt.Errorf("rebuild craft: %w", err)
 				}
+				houses, err := report.CachedHouses(ctx, st)
+				if err != nil {
+					return fmt.Errorf("rebuild craft: %w", err)
+				}
+				if tm, err = collector.QualifyCrafts(ctx, st, houses, cfg.DepositRate, horde, time.Unix(ad.Generated, 0), tm); err != nil {
+					return fmt.Errorf("rebuild craft profit: %w", err)
+				}
 				ad.Crafts = collector.AddonCrafts(tm, time.Unix(ad.Generated, 0))
 				if err := st.SaveAddonCache(ctx, ad.Generated, ad.Lua()); err != nil {
 					return fmt.Errorf("rebuild addon: %w", err)

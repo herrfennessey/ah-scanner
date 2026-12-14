@@ -5,11 +5,14 @@ package profession
 // the past few days. The rule and its evidence: research/crafttime.py and the craft timing design.
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/herrfennessey/ah-scanner/internal/store"
 	"github.com/herrfennessey/ah-scanner/internal/supply"
@@ -296,4 +299,39 @@ func ApplyTiming(rows []Row, t map[int64]Timing, o Opts) {
 		}
 		rows[i].Timing = &g
 	}
+}
+
+// DefaultTarget is the profit per craft a recipe is priced for unless asked otherwise: 50 silver,
+// the Professions page's default and the addon's bar for "craft now".
+const DefaultTarget = 5000
+
+// Qualify applies ApplyTiming's profit check to the whole craft signal at DefaultTarget, loading
+// the market of each profession with a cheap batch as of now. houses: the materials house first,
+// then the other houses a craft may sell on. t is left unchanged.
+func Qualify(ctx context.Context, db *sql.DB, mats int64, houses []HouseInfo, now time.Time, depositRate float64, t map[int64]Timing) (map[int64]Timing, error) {
+	out := make(map[int64]Timing, len(t))
+	for id, g := range t {
+		out[id] = g
+	}
+	for _, p := range All() {
+		cheap := false
+		for _, r := range p.Recipes {
+			cheap = cheap || t[r.Item].State == "craft"
+		}
+		if !cheap {
+			continue
+		}
+		m, hs, err := Load(ctx, db, p, mats, houses, now)
+		if err != nil {
+			return nil, fmt.Errorf("%s market: %w", p.Key, err)
+		}
+		rows := Rows(p, m, Opts{Houses: hs, DepositRate: depositRate, Target: DefaultTarget})
+		ApplyTiming(rows, t, Opts{Houses: hs, DepositRate: depositRate, Target: DefaultTarget})
+		for _, r := range rows {
+			if r.Timing != nil {
+				out[r.Item] = *r.Timing
+			}
+		}
+	}
+	return out, nil
 }

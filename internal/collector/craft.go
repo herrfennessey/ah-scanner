@@ -113,3 +113,28 @@ func AddonCrafts(t map[int64]profession.Timing, now time.Time) map[int64]report.
 	}
 	return out
 }
+
+// QualifyCrafts applies the Professions page's profit check to the craft signal, so the addon
+// never says "craft now" for a recipe the page marks "no profit". houses: as FlipHouses; mats:
+// the materials house.
+func QualifyCrafts(ctx context.Context, st *store.Store, houses []report.FlipHouse, depositRate float64, mats int64, now time.Time, t map[int64]profession.Timing) (map[int64]profession.Timing, error) {
+	return profession.Qualify(ctx, st.DB, mats, CraftHouses(houses, mats), now, depositRate, t)
+}
+
+// CraftHouses lists the houses a craft is priced on, as the Professions page does: the materials
+// house first, then every other house that is tradeable and tracks sales.
+func CraftHouses(houses []report.FlipHouse, mats int64) []profession.HouseInfo {
+	var first, rest []profession.HouseInfo
+	for _, h := range houses {
+		if h.ViewOnly || !h.Tracked {
+			continue
+		}
+		hi := profession.HouseInfo{ID: h.ID, Faction: h.Faction, Cut: h.Cut, DepositMult: h.DepositMult}
+		if h.ID == mats {
+			first = append(first, hi)
+		} else {
+			rest = append(rest, hi)
+		}
+	}
+	return append(first, rest...)
+}

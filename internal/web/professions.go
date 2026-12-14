@@ -14,10 +14,6 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
-// defaultTarget is the profit per craft the page prices a listing for unless asked otherwise:
-// 50 silver, the user's Turtle Scale Helm example.
-const defaultTarget = 5000
-
 // maxTarget bounds the target profit (100,000g), far above any craft and far below overflow.
 const maxTarget = 1_000_000_000
 
@@ -59,7 +55,7 @@ func (s *Server) apiProfessions(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, errUnknown("profession", key))
 		return
 	}
-	target := int64(defaultTarget)
+	target := int64(profession.DefaultTarget)
 	if t := r.URL.Query().Get("target"); t != "" {
 		v, err := strconv.ParseInt(t, 10, 64)
 		if err != nil || v < 0 || v > maxTarget {
