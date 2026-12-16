@@ -379,6 +379,25 @@ docker compose up -d               # .env is read at container start
 Set `alert.click` to the web UI's address as your phone reaches it (e.g. `http://nuc:4653`) so
 tapping an alert opens the Collector page.
 
+#### Price resets
+
+With `alert.resets: true` (and an alert URL), a push also says when someone dumps a busy Horde
+commodity under its usual price: buy every cheap unit, relist at the price of the listings above
+them. It needs all of these, right after a scan:
+
+- the relist price is at most 2% over the item's usual one (the median of its lowest price in the
+  last 3 days) and at least 10% over the dearest unit bought;
+- 50 purchases in the last 24 hours, and 10 at the relist price or more in the last 12;
+- at least as many units listed within 5% above the relist price as were dumped, and no more dumped
+  than a day's sales;
+- 20% return and `alert.reset_min_gold` (3g) profit if all sell, for at most 320g.
+
+An item alerts at most once in 12 hours, and a scan sends at most 3. These aren't on the Flips page:
+most dumps are gone by the next hourly scan, and while one is up its price is all that buyers pay, so the
+planner sees a cheaper market instead. On Nov 22 - Dec 14 the rule found 16 in 519 scans, 14 of them
+profitable, 3.8g each on 17g if bought at once and if 35% of the dump's own buyers would have paid the
+relist price (3.0g if none would). That's few, and the 10 purchases were picked on the same weeks.
+
 ## In-game addon (`addon/AHC`)
 
 Hover an item in your bags and one line says what to do with it: `AHC: Sell` or

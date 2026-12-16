@@ -46,6 +46,7 @@ type Collector struct {
 
 	stats  *report.StatsCache          // what the addon's stats read, kept between refreshes
 	crafts map[int64]profession.Timing // the craft signal at the newest scan, for the addon file
+	resets map[int64]time.Time         // when each item last had a price reset alert
 }
 
 var kinds = []listing.Kind{listing.Gear, listing.Commodity}

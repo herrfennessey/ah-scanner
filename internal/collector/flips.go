@@ -35,6 +35,7 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("flip inputs: %w", err)
 	}
+	c.alertResets(ctx, deals, time.Now()) // first: a dump is often gone within the hour
 	in := deals.FlipSubset()
 	b, err := json.Marshal(in)
 	if err != nil {
