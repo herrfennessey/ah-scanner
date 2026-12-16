@@ -82,7 +82,7 @@ func PlanDeals(in *FlipInputs, o FlipOptions) []DealLimit {
 
 // dealOne is planOne without a book to buy from: the resale price, the units the market clears
 // at it within the play's window (less the competition listed near it an hour ago) and the most a
-// unit may cost. The live deal wasn't in the hourly book, so even a relist resells just under the
+// unit may cost. The live deal wasn't in the hourly book, so even a relist resells against the
 // hourly floor.
 func dealOne(it FlipItem, s *FlipStat, buy, sell FlipHouse, kind string, ally *FlipHouse, houseFront *FrontStat, o playOptions) (DealLimit, bool) {
 	r, why := resaleTerms(it, s, buy, sell, kind, ally, o)
@@ -90,8 +90,8 @@ func dealOne(it FlipItem, s *FlipStat, buy, sell FlipHouse, kind string, ally *F
 		return DealLimit{}, false
 	}
 	sellAt := r.ceiling
-	if s.Min > 0 && s.Min-1 < sellAt {
-		sellAt = s.Min - 1
+	if s.Min > 0 {
+		sellAt = min(sellAt, beat(it, s.Min))
 	}
 	window := o.p.WindowHours / 24
 	limit := int64(r.rate * window)

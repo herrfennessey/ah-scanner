@@ -583,12 +583,22 @@ func fill(ctx context.Context, db *sql.DB, house, t int64, tr *Trade) error {
 		}
 		return p.Int64, nil
 	}
-	// aheadAt is the units listed cheaper than price at a visit: what open listings had left
+	price, gross, lost := f.SellAt, 0.0, 0.0
+	listed, life := t, int64(listH*3600)
+	// newerAt: someone matched our price after we posted, so theirs sells first (Flip.Match).
+	newerAt := func(at int64) (bool, error) {
+		var yes bool
+		err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM auction
+			WHERE house_id=? AND item_id=? AND variant=? AND unit_price=? AND first_seen>? AND first_seen<=? AND (closed_at IS NULL OR closed_at>?)`+notBought+`)`,
+			args(at, price, listed)...).Scan(&yes)
+		return yes, err
+	}
+	// aheadAt is the units that sell before ours (cheaper, or matching it later) at a visit: what open listings had left
 	// then (their last count, plus what was bought from them later).
 	aheadAt := func(at, price int64) (int64, error) {
 		rows, err := db.QueryContext(ctx, `SELECT kind, auction_id, qty_last FROM auction
-			WHERE house_id=? AND item_id=? AND variant=? AND unit_price>0 AND unit_price<? AND first_seen<=? AND (closed_at IS NULL OR closed_at>?)`+notBought,
-			args(at, price)...)
+			WHERE house_id=? AND item_id=? AND variant=? AND unit_price>0 AND (unit_price<? OR (? AND unit_price=? AND first_seen>?)) AND first_seen<=? AND (closed_at IS NULL OR closed_at>?)`+notBought,
+			args(at, price, f.Match, price, listed)...)
 		if err != nil {
 			return 0, err
 		}
@@ -609,10 +619,8 @@ func fill(ctx context.Context, db *sql.DB, house, t int64, tr *Trade) error {
 		}
 		return n, rows.Err()
 	}
-	price, gross, lost := f.SellAt, 0.0, 0.0
 	depositShare := func() float64 { return float64(f.DepositAtRisk) * float64(f.BuyUnits-tr.Sold) / float64(f.BuyUnits) }
 	lastTS := end
-	listed, life := t, int64(listH*3600)
 	i := 0
 	for k := 0; k < rounds && tr.Sold < f.BuyUnits; k++ {
 		roundEnd := t + int64(float64(k+1)*checkH*3600)
@@ -639,6 +647,11 @@ func fill(ctx context.Context, db *sql.DB, house, t int64, tr *Trade) error {
 			return err
 		}
 		undercut := fl > 0 && fl <= price
+		if f.Match && fl == price {
+			if undercut, err = newerAt(roundEnd); err != nil {
+				return err
+			}
+		}
 		lapsed := roundEnd >= listed+life
 		move := undercut
 		if undercut && f.Play == report.PlayCheckIn && !lapsed {
@@ -654,7 +667,10 @@ func fill(ctx context.Context, db *sql.DB, house, t int64, tr *Trade) error {
 		if move || lapsed {
 			lost += depositShare()
 			if undercut {
-				price = max(fl-1, f.BuyUpTo)
+				if !f.Match {
+					fl--
+				}
+				price = max(fl, f.BuyUpTo)
 			}
 			listed = roundEnd
 			tr.Relists++

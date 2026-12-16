@@ -649,6 +649,9 @@ type Flip struct {
 	BuyUpTo   int64  `json:"buy_up_to_price"`
 	BuyCost   int64  `json:"buy_cost"`
 	SellAt    int64  `json:"sell_at"`
+	// Match: a commodity, where the newest listing at a price sells first: list and relist at the
+	// cheapest price, not under it.
+	Match bool `json:"match_cheapest,omitempty" jsonschema:"list (and relist) at the cheapest price, not under it: the newest listing at a price sells first"`
 	// Play is how to handle the listing: hold, check_in or camp (the best the style allows).
 	Play       Play `json:"play" jsonschema:"hold (post 24h and leave it, even when undercut), check_in (come back every check_hours and relist only when more than relist_queue units are cheaper than yours) or camp (check hourly and relist whenever undercut)"`
 	ListHours  int  `json:"list_hours" jsonschema:"listing duration to post"`
@@ -868,18 +871,31 @@ func busyGood(it FlipItem, s *FlipStat, buy FlipHouse, kind string, o playOption
 		s.Evidence && s.Recent > 0 && s.Sales24 >= busySales24 && s.Trend >= fallingTrend
 }
 
+// matches: goods to list at the cheapest price, not 1c under it. On the commodity AH the newest
+// listing at a price sells first (99.8% of 25,387 Horde sales with an older rival at the same
+// price). The inputs don't say which house a good sells in, but nearly all trade goods are commodities.
+func matches(it FlipItem) bool { return it.Class == "Trade Goods" }
+
+// beat is the price that sells before a competing listing at p.
+func beat(it FlipItem, p int64) int64 {
+	if matches(it) {
+		return p
+	}
+	return p - 1
+}
+
 // askFor is the price to post at, given the price the flip was judged at (sellAt). A trade good
 // often has nothing listed near what buyers paid over the last day, and the newest listing at a
 // price sells first, so a player who comes back to relist can ask a little more. Only a little:
 // posting at the cheapest price however high lost money, since often nobody pays it (README).
 func askFor(it FlipItem, s *FlipStat, buy FlipHouse, kind string, sellAt int64, o playOptions) int64 {
-	if o.Style != StyleActive || kind != "cross" || buy.Faction != "blackwater" || it.Class != "Trade Goods" ||
+	if o.Style != StyleActive || kind != "cross" || buy.Faction != "blackwater" || !matches(it) ||
 		!s.Evidence || s.Trend < fallingTrend {
 		return sellAt
 	}
 	ask := int64(math.Round(float64(sellAt) * listAbove))
 	if s.Min > 0 {
-		ask = min(ask, s.Min-1)
+		ask = min(ask, beat(it, s.Min))
 	}
 	return max(ask, sellAt)
 }
@@ -1110,7 +1126,7 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 	ceiling, allyPrice, refFair, rate, salesDay, minROI, dep, premium, why := r.ceiling, r.allyPrice, r.refFair, r.rate, r.salesDay, r.minROI, r.dep, r.premium, r.why
 	relist := kind == "relist"
 
-	// Resale price: the ceiling, or just under the cheapest competing listing. In the same house
+	// Resale price: the ceiling, or what beats the cheapest competing listing. In the same house
 	// the competition is what's left after our own purchases, so iterate until stable.
 	var sellAt, units, cost, upTo, left, capUnits, clearCap int64
 	fill := func() {
@@ -1143,8 +1159,8 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 	}
 	price := func() {
 		sellAt = ceiling
-		if kind != "relist" && s.Min > 0 && s.Min-1 < sellAt {
-			sellAt = s.Min - 1
+		if kind != "relist" && s.Min > 0 {
+			sellAt = min(sellAt, beat(it, s.Min))
 		}
 		fill()
 		for iter := 0; iter < 4 && kind == "relist" && units > 0; iter++ {
@@ -1165,8 +1181,8 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 				}
 			}
 			want := ceiling
-			if next > 0 && next-1 < want {
-				want = next - 1
+			if next > 0 {
+				want = min(want, beat(it, next))
 			}
 			if want == sellAt {
 				break
@@ -1235,7 +1251,7 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 	}
 	if why == "" {
 		if kind == "relist" {
-			why = fmt.Sprintf("listed well under the next price (%s); sells %.0f times a day", Gold(sellAt+1), salesDay)
+			why = fmt.Sprintf("listed well under the next price (%s); sells %.0f times a day", Gold(sellAt+1-beat(it, 1)), salesDay)
 		} else {
 			why = fmt.Sprintf("cheaper on %s than it sells for on %s; sells %.0f times a day there", title(buy.Faction), title(sell.Faction), salesDay)
 		}
@@ -1271,7 +1287,7 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 		_, proof = atOrAbove(s.Sold12, sellAt)
 	}
 	f := Flip{ItemID: it.Item, Variant: it.Variant, Name: it.Name, Icon: it.Icon, Quality: it.Quality, Kind: kind, BuyHouse: buy.Faction, SellHouse: sell.Faction,
-		BuyUnits: units, BuyUpTo: upTo, BuyCost: cost, SellAt: sellAt, Play: o.play, ListHours: int(o.p.ListHours), Profit: profit, ROI: roi,
+		BuyUnits: units, BuyUpTo: upTo, BuyCost: cost, SellAt: sellAt, Match: matches(it), Play: o.play, ListHours: int(o.p.ListHours), Profit: profit, ROI: roi,
 		Expected: expected, SellChance: chance, Undercut: under, SoldOut: soldOut, GoneSoon: goneSoon(buy.Faction, b),
 		DepositAtRisk: depositAtRisk, Demand: rate,
 		DaysToSell: days, Competing: competing,
