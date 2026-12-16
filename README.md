@@ -213,10 +213,12 @@ off-hand weapons had no samples and show a range (≈).
   The collector prices every recipe's batch after each scan into `craft_history` (4 days; the first
   run backfills from the auction history). In a replay (`research/crafttime.py`, Nov 21 – Dec 3)
   this saved a median 4.7% per batch against buying at once.
+- **Hide** takes a recipe off the list, e.g. one whose pattern you don't have. "Show n hidden" brings
+  them back at the bottom, whatever the sort, to unhide. Remembered per browser, not on the server.
 - Crafts with random suffixes (Wild Leather), BoP output and too few purchases show their state,
   never a made-up profit.
 - **Skill**: learn, yellow, green and grey levels; "my skill" colours rows like the trainer
-  window and hides grey recipes. Recipes and thresholds come from the WoW Forever client tables
+  window and hides recipes you can't learn yet. Grey ones stay: the page is for profit, not skill-ups. Recipes and thresholds come from the WoW Forever client tables
   (wago.tools) checked against the Blizzard API; learn skill and source from the Warcraft Wiki's
   Forever pattern and recipe lists. Regenerate with `go generate ./internal/profession` (needs API
   credentials) after a client patch.
