@@ -1616,8 +1616,8 @@ async function renderProfessions() {
     for (const r of d.rows) if (!items[r.item]?.name) items[r.item] = { ...(items[r.item] || {}), name: r.name, quality: items[r.item]?.quality ?? 1 };
     let rows = d.rows.filter((r) => {
       const h = r.houses[0] || {};
-      // With a skill entered, show only what can be learned now and still gives skill-ups.
-      if (f.skill && ((r.learn && f.skill < r.learn) || (r.grey && f.skill >= r.grey))) return false;
+      // With a skill entered, hide only what can't be learned yet: a grey recipe still makes money.
+      if (f.skill && r.learn && f.skill < r.learn) return false;
       if (f.hideUnpriced && !r.houses.some((x) => x.has_profit)) return false;
       if (f.hideOffList && !r.on_forever_list) return false;
       if (f.hideUnseen && r.houses.every((x) => x.state === "no_data")) return false;
