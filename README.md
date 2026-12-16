@@ -346,11 +346,26 @@ A nightly run missed while the container was down is caught up on the next start
 
 `/data/status.json` (also shown at **Collector** in the web UI) records, per feed: the last
 success, the last new data, and consecutive failures. `ahc health` and the optional push alert
-(`alert.url`: ntfy or a Home Assistant webhook) fire on:
+fire on:
 
 - 3 consecutive failed cycles, or
 - a feed whose polls succeed but bring no new data for `stale_after` (3 h). A 304 is normal,
   but an endpoint that answers 304 forever has frozen.
+
+The push goes to an [ntfy](https://ntfy.sh) topic (or a Home Assistant webhook, which gets the
+text and ignores the headers) once when a problem starts and once when it clears; an alert the
+endpoint doesn't accept is retried next cycle. On the free public ntfy.sh anyone who knows a
+topic's name can read it, so pick a random one and keep it in `.env`, not in the config (this
+repo is public):
+
+```sh
+echo "AHC_ALERT_URL=https://ntfy.sh/ahc-$(openssl rand -hex 16)" >> /opt/ahc/.env
+grep AHC_ALERT_URL /opt/ahc/.env   # subscribe to that topic in the ntfy app
+docker compose up -d               # .env is read at container start
+```
+
+Set `alert.click` to the web UI's address as your phone reaches it (e.g. `http://nuc:4653`) so
+tapping an alert opens the Collector page.
 
 ## In-game addon (`addon/AHC`)
 

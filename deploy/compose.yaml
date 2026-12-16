@@ -3,7 +3,7 @@ services:
   ahc:
     image: ghcr.io/herrfennessey/ahc:${IMAGE_TAG:-latest}
     restart: unless-stopped
-    env_file: .env          # BLIZZARD_CLIENT_ID, BLIZZARD_CLIENT_SECRET, AHC_MCP_TOKEN (chmod 600); optional IMAGE_TAG
+    env_file: .env          # BLIZZARD_CLIENT_ID, BLIZZARD_CLIENT_SECRET, AHC_MCP_TOKEN, AHC_ALERT_URL (chmod 600); optional IMAGE_TAG
     volumes:
       - ./data:/data
       - ./config.yaml:/config.yaml:ro

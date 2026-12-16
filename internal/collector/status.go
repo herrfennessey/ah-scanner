@@ -171,6 +171,8 @@ func (s *Status) Problems(maxFailures int, staleAfter time.Duration, now time.Ti
 	return probs
 }
 
+const recoveredMessage = "ahc: collector recovered"
+
 // AlertMessage returns a message once when problems start, and once when they clear.
 func (s *Status) AlertMessage(maxFailures int, staleAfter time.Duration, now time.Time) string {
 	probs := s.Problems(maxFailures, staleAfter, now)
@@ -182,7 +184,7 @@ func (s *Status) AlertMessage(maxFailures int, staleAfter time.Duration, now tim
 		return "ahc: " + strings.Join(probs, "; ")
 	case len(probs) == 0 && s.alerted:
 		s.alerted = false
-		return "ahc: collector recovered"
+		return recoveredMessage
 	}
 	return ""
 }
