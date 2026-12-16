@@ -853,6 +853,8 @@ const (
 	// busySales24: purchases in a day that make a trade good busy (see busyGood). Pricing those at
 	// the last 3 hours' purchases helped in both halves of Nov 14 - Dec 16 (research/quickflip.py).
 	busySales24 = 50
+	// listAbove: how far over the price buyers are proven to pay an active trader asks (see askFor).
+	listAbove = 1.10
 	// campDelivered: share of its expected profit a camp delivered in the backtest (79%, over
 	// 516 trades, 2026-11-14 to 17).
 	campDelivered = 0.8
@@ -864,6 +866,22 @@ const (
 func busyGood(it FlipItem, s *FlipStat, buy FlipHouse, kind string, o playOptions) bool {
 	return o.fresh && kind == "cross" && buy.Faction == "blackwater" && it.Class == "Trade Goods" &&
 		s.Evidence && s.Recent > 0 && s.Sales24 >= busySales24 && s.Trend >= fallingTrend
+}
+
+// askFor is the price to post at, given the price the flip was judged at (sellAt). A trade good
+// often has nothing listed near what buyers paid over the last day, and the newest listing at a
+// price sells first, so a player who comes back to relist can ask a little more. Only a little:
+// posting at the cheapest price however high lost money, since often nobody pays it (README).
+func askFor(it FlipItem, s *FlipStat, buy FlipHouse, kind string, sellAt int64, o playOptions) int64 {
+	if o.Style != StyleActive || kind != "cross" || buy.Faction != "blackwater" || it.Class != "Trade Goods" ||
+		!s.Evidence || s.Trend < fallingTrend {
+		return sellAt
+	}
+	ask := int64(math.Round(float64(sellAt) * listAbove))
+	if s.Min > 0 {
+		ask = min(ask, s.Min-1)
+	}
+	return max(ask, sellAt)
 }
 
 // marketCeiling is the most a resale can ask: the market value, but never more than buyers
@@ -1243,6 +1261,14 @@ func planOne(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, ally
 		// What the page shows and the check-in rule uses: the Blackwater buyers it was sized to,
 		// not every sale.
 		rate = demand(sellAt)
+	}
+	// What to buy and what to expect rest on the price buyers are proven to pay; only the asking
+	// price, and the figures quoted at it, go higher.
+	if ask := askFor(it, s, buy, kind, sellAt, o); ask > sellAt {
+		sellAt = ask
+		profit = int64(math.Round(float64(sellAt)*(1-sell.Cut)*float64(units))) - cost - depositAtRisk
+		roi = float64(profit) / float64(cost)
+		_, proof = atOrAbove(s.Sold12, sellAt)
 	}
 	f := Flip{ItemID: it.Item, Variant: it.Variant, Name: it.Name, Icon: it.Icon, Quality: it.Quality, Kind: kind, BuyHouse: buy.Faction, SellHouse: sell.Faction,
 		BuyUnits: units, BuyUpTo: upTo, BuyCost: cost, SellAt: sellAt, Play: o.play, ListHours: int(o.p.ListHours), Profit: profit, ROI: roi,

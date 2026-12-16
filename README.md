@@ -64,6 +64,11 @@ On what buyers do, not what sellers ask:
   does too. A slipping asking price still marks it down, and one falling over 10% a day keeps the
   24-hour rule. The return asked for is the usual one: 10% earned less than 20% with half the demand
   (`research/quickflip.py`). The addon's live deals keep the 24-hour price.
+- **Asking price, active only, trade goods Neutral → Horde:** up to **10%** over the price the flip
+  was judged at, but always under the cheapest listing, and not in a slide. What to buy, how many
+  and the expected profit don't change. Of listings at the same price the newest sells first (99.8%
+  of 25,387 Horde sales), but posting at the cheapest price however high lost money when left up:
+  often nobody pays it.
 - At least **2 purchases at or above the resale price** in the last 12 hours. The amount bought
   must fit the purchases at or above that price over the last 2 days, and your units plus
   everything listed within 10% of your price must sell within the play's window.

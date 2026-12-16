@@ -962,7 +962,7 @@ async function loadFlips(gold, style, fromScan = false) {
       <td data-label="Buy from">${houseTag(f.buy_house)}</td>
       <td data-label="Sell at">${houseTag(f.sell_house)}</td>
       <td data-label="Buy at">${count(f.buy_units)} × ≤ ${money(f.buy_up_to_price)}</td>
-      <td data-label="List at">${money(f.sell_at)} <span class="dur">${f.list_hours}h</span></td>
+      <td data-label="List at"${f.recent_price && f.sell_at > f.recent_price ? ` title="Buyers paid a median of ${plain(f.recent_price)} over the last 24 hours"` : ""}>${money(f.sell_at)} <span class="dur">${f.list_hours}h</span></td>
       <td data-label="Profit" class="pos" title="${pct(f.sold_out_chance)} chance it all sells · ${plain(f.profit_if_sold)} if it does">${money(f.expected_profit)}</td>
       <td data-label="Play"><span class="play-name play-${esc(f.play)}" title="${esc(PLAY[f.play]?.[1] || "")}">${PLAY[f.play]?.[0] || esc(f.play)}</span></td>
       <td data-label="Cancel if position >" class="num">${cancelIf(f)}</td></tr>`).join("")}</tbody>
