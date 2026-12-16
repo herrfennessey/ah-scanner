@@ -30,8 +30,8 @@ func busyPlan(it FlipItem, s Style) *Flip {
 
 func TestBusyGoodsSellAtTheLastHoursPrice(t *testing.T) {
 	x := busyPlan(pristineScale(), StyleCasual)
-	if x == nil || x.SellAt != 13299 || x.BuyUnits != 56 || x.BuyUpTo != 10000 {
-		t.Fatalf("want the 56 at 1g to resell just under Horde's floor, got %+v", x)
+	if x == nil || x.SellAt != 13300 || x.BuyUnits != 56 || x.BuyUpTo != 10000 {
+		t.Fatalf("want the 56 at 1g to resell at Horde's floor, got %+v", x)
 	}
 	// Away keeps its 25%: 1g is just too dear, 99s isn't.
 	it := pristineScale()
@@ -39,7 +39,7 @@ func TestBusyGoodsSellAtTheLastHoursPrice(t *testing.T) {
 		t.Fatalf("away at 1g: %+v", x)
 	}
 	it.Houses["blackwater"].Book[0].P = 9900
-	if x := busyPlan(it, StyleAway); x == nil || x.SellAt != 13299 || x.BuyUnits != 56 {
+	if x := busyPlan(it, StyleAway); x == nil || x.SellAt != 13300 || x.BuyUnits != 56 {
 		t.Fatalf("away at 99s: %+v", x)
 	}
 }

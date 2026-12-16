@@ -776,10 +776,12 @@ const OLD_STYLE = { high: "active", medium: "casual", low: "away", regular: "cas
 // Mirrors playProfiles: what to do with the listing once it's up.
 const PLAY = {
   hold: ["Hold", "Leave it up, even when undercut."],
-  check_in: ["Check in", "Look every few hours; relist under the cheapest when more than this many are listed cheaper than yours."],
-  camp: ["Camp", "Check hourly; relist under the cheapest whenever undercut."],
+  check_in: ["Check in", "Look every few hours; relist when more than this many sell before yours."],
+  camp: ["Camp", "Check hourly; relist whenever something sells before yours."],
 };
 const houseTag = (h) => `<span class="house-tag house-${esc(h)}">${h === "blackwater" ? "Neutral" : esc(h)}</span>`;
+// Mirrors Flip.Match: on the commodity AH the newest listing at a price sells first.
+const relistTip = (f) => f.play === "hold" ? "" : f.match_cheapest ? " Relist at the cheapest price, not under it: the newest listing at a price sells first." : " Relist just under the cheapest.";
 const cancelIf = (f) => f.play === "hold" ? "—" : f.play === "check_in" && f.relist_queue ? count(f.relist_queue) : "undercut";
 
 function renderFlips() {
@@ -819,7 +821,7 @@ function renderFlips() {
       <details class="rules">
         <summary>How flips are chosen</summary>
         <ul class="reasons">
-          <li><b>Plays.</b> Hold: post 24h and leave it, even when undercut; commodities sell the cheaper listings first, then yours. Check in (casual, active): look every ~5h and relist under the cheapest when more units are listed cheaper than yours than the <b>Cancel if position</b> number, which is what buyers take before your listing runs out. Camp (active): check hourly and relist whenever undercut.</li>
+          <li><b>Plays.</b> Hold: post 24h and leave it, even when undercut; commodities sell the cheaper listings first, then yours. Trade goods are listed at the cheapest price, not under it, since the newest listing at a price sells first; everything else goes 1c under. Check in (casual, active): look every ~5h and relist under the cheapest when more units are listed cheaper than yours than the <b>Cancel if position</b> number, which is what buyers take before your listing runs out. Camp (active): check hourly and relist whenever undercut.</li>
           <li>Each item is planned with every play your style allows and the most profitable one is shown, so active sees everything casual does, and casual everything away does.</li>
           <li><b>Priced from what buyers pay.</b> The resale is capped at the median price paid over the last 24 hours, and needs at least 2 purchases at or above it in the last 12 hours. What you buy, plus everything listed within 10% of your price, must sell within a day (12 hours for camping).</li>
           <li><b>Sliding or swinging prices</b> (asking price down over 10% a day, or a resale more than 15% under market value) are left to camping.</li>
@@ -953,7 +955,7 @@ async function loadFlips(gold, style, fromScan = false) {
     return;
   }
   out.innerHTML = `<div class="scroll-x"><table class="mini flips">
-    <thead><tr><th>Item</th><th>Buy from</th><th>Sell at</th><th>Buy at</th><th>List at</th><th>Profit</th><th>Play</th><th title="Units listed cheaper than yours">Cancel if position &gt;</th></tr></thead>
+    <thead><tr><th>Item</th><th>Buy from</th><th>Sell at</th><th>Buy at</th><th>List at</th><th>Profit</th><th>Play</th><th title="Units that sell before yours: cheaper, or for trade goods listed later at your price">Cancel if position &gt;</th></tr></thead>
     <tbody>${r.flips.map((f) => `<tr class="${isNew(f) ? "is-new" : ""}">
       <td><div class="item-cell">${icon({ id: f.item_id, name: f.name, icon: f.icon, quality: f.quality })}<div>
         <a class="adv-item q${f.quality ?? 1}" href="#/item/${f.item_id}${f.variant ? `?variant=${encodeURIComponent(f.variant)}` : ""}" title="${esc(f.why)}">${esc(f.name)}</a>${
@@ -962,9 +964,9 @@ async function loadFlips(gold, style, fromScan = false) {
       <td data-label="Buy from">${houseTag(f.buy_house)}</td>
       <td data-label="Sell at">${houseTag(f.sell_house)}</td>
       <td data-label="Buy at">${count(f.buy_units)} × ≤ ${money(f.buy_up_to_price)}</td>
-      <td data-label="List at">${money(f.sell_at)} <span class="dur">${f.list_hours}h</span></td>
+      <td data-label="List at"${f.recent_price && f.sell_at > f.recent_price ? ` title="Buyers paid a median of ${plain(f.recent_price)} over the last 24 hours"` : ""}>${money(f.sell_at)} <span class="dur">${f.list_hours}h</span></td>
       <td data-label="Profit" class="pos" title="${pct(f.sold_out_chance)} chance it all sells · ${plain(f.profit_if_sold)} if it does">${money(f.expected_profit)}</td>
-      <td data-label="Play"><span class="play-name play-${esc(f.play)}" title="${esc(PLAY[f.play]?.[1] || "")}">${PLAY[f.play]?.[0] || esc(f.play)}</span></td>
+      <td data-label="Play"><span class="play-name play-${esc(f.play)}" title="${esc((PLAY[f.play]?.[1] || "") + relistTip(f))}">${PLAY[f.play]?.[0] || esc(f.play)}</span></td>
       <td data-label="Cancel if position >" class="num">${cancelIf(f)}</td></tr>`).join("")}</tbody>
   </table></div>${updated}`;
 }
