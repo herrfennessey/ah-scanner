@@ -64,6 +64,8 @@ type FlipStat struct {
 	Sold12   []SaleLevel `json:"sold12,omitempty"`   // certain sales in the last 12 h, in 3% price steps
 	Sold48   []SaleLevel `json:"sold48,omitempty"`   // the same over 48 h
 	Clearing int64       `json:"clearing,omitempty"` // median price of the sales in the last 24 h (3+ sales)
+	Recent   int64       `json:"recent,omitempty"`   // median price per unit bought in the last 3 h (5+ sales)
+	Sales24  int64       `json:"sales24,omitempty"`  // separate certain sales in the last 24 h
 	Trend    float64     `json:"trend,omitempty"`    // daily change of the median asking price over 24 h
 	Front    *FrontStat  `json:"front,omitempty"`    // how listings that were cheapest when posted sold
 }
@@ -74,6 +76,7 @@ type FlipItem struct {
 	Name    string               `json:"name"`
 	Icon    string               `json:"icon,omitempty"`
 	Quality int                  `json:"quality"`
+	Class   string               `json:"class,omitempty"`
 	Deposit int64                `json:"deposit"` // faction-house deposit per unit for an 8-hour listing (see depositHours)
 	Houses  map[string]*FlipStat `json:"houses"`  // by faction
 }
@@ -379,18 +382,18 @@ func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 	}
 	sellPrice := map[int64]int64{}
 	type look struct {
-		icon    string
-		quality int
+		icon, class string
+		quality     int
 	}
 	looks := map[int64]look{}
-	rows, err := st.DB.QueryContext(ctx, `SELECT id, COALESCE(sell_price,0), COALESCE(icon,''), COALESCE(quality,1) FROM item`)
+	rows, err := st.DB.QueryContext(ctx, `SELECT id, COALESCE(sell_price,0), COALESCE(icon,''), COALESCE(quality,1), COALESCE(class,'') FROM item`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var id, sp int64
 		var l look
-		if err := rows.Scan(&id, &sp, &l.icon, &l.quality); err != nil {
+		if err := rows.Scan(&id, &sp, &l.icon, &l.quality, &l.class); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -407,7 +410,7 @@ func buildFlipInputs(ctx context.Context, st *store.Store, houses []FlipHouse, d
 	})
 	for _, k := range keep {
 		in.Items = append(in.Items, FlipItem{Item: k.Item, Variant: k.Variant, Name: ItemLabel(names, k),
-			Icon: looks[k.Item].icon, Quality: looks[k.Item].quality,
+			Icon: looks[k.Item].icon, Quality: looks[k.Item].quality, Class: looks[k.Item].class,
 			Deposit: int64(math.Round(float64(sellPrice[k.Item]) * depositRate)), Houses: stats[k]})
 	}
 	return in, nil
@@ -618,6 +621,9 @@ type playOptions struct {
 	p        playProfile
 	minSales float64
 	volatile bool
+	// fresh allows the last hours' price (see busyGood). Not for the addon's limits, which are used
+	// for hours after the scan they were planned from.
+	fresh bool
 }
 
 func (o FlipOptions) forPlay(pl Play) playOptions {
@@ -844,10 +850,21 @@ const (
 	fallbackUndercut = 0.5
 	// premiumMinROI: the least a Blackwater premium flip must return if all sells (see planOne).
 	premiumMinROI = 1.0
+	// busySales24: purchases in a day that make a trade good busy (see busyGood). Pricing those at
+	// the last 3 hours' purchases helped in both halves of Nov 14 - Dec 16 (research/quickflip.py).
+	busySales24 = 50
 	// campDelivered: share of its expected profit a camp delivered in the backtest (79%, over
 	// 516 trades, 2026-11-14 to 17).
 	campDelivered = 0.8
 )
+
+// busyGood: a trade good Horde buys all day, bought on Blackwater. It resells within hours, so it
+// is priced at what buyers paid in the last 3 hours rather than over the day. Not in a slide: a
+// burst of buying doesn't outweigh an asking price falling that fast.
+func busyGood(it FlipItem, s *FlipStat, buy FlipHouse, kind string, o playOptions) bool {
+	return o.fresh && kind == "cross" && buy.Faction == "blackwater" && it.Class == "Trade Goods" &&
+		s.Evidence && s.Recent > 0 && s.Sales24 >= busySales24 && s.Trend >= fallingTrend
+}
 
 // marketCeiling is the most a resale can ask: the market value, but never more than buyers
 // actually paid over the last day, and lower again if the price is sliding (projected to the
@@ -857,6 +874,11 @@ func marketCeiling(s *FlipStat, o playOptions) int64 {
 	if s.Clearing > 0 && (c == 0 || s.Clearing < c) {
 		c = s.Clearing
 	}
+	return trendDiscount(c, s, o)
+}
+
+// trendDiscount marks a price down by how far a falling market drops over half the play's window.
+func trendDiscount(c int64, s *FlipStat, o playOptions) int64 {
 	if s.Trend < 0 {
 		c = int64(float64(c) * math.Max(0.5, 1+s.Trend*o.p.WindowHours/24/2))
 	}
@@ -874,7 +896,9 @@ func bestPlay(it FlipItem, b, s *FlipStat, buy, sell FlipHouse, kind string, all
 	var best Flip
 	found, why := false, ""
 	for _, pl := range o.plays {
-		f, reason := planOne(it, b, s, buy, sell, kind, ally, houseFront, maxSpend, o.forPlay(pl))
+		po := o.forPlay(pl)
+		po.fresh = true
+		f, reason := planOne(it, b, s, buy, sell, kind, ally, houseFront, maxSpend, po)
 		if reason != "" {
 			if !found && (why == "" || reasonStage[reason] > reasonStage[why]) {
 				why = reason
@@ -965,6 +989,9 @@ func resaleTerms(it FlipItem, s *FlipStat, buy, sell FlipHouse, kind string, all
 		// realized on this route; the same for relists into the spike lost money, so not those.
 		if kind == "cross" && buy.Faction == "blackwater" && s.Evidence && s.Trend >= 0 && s.Clearing > ceiling {
 			ceiling = s.Clearing
+		}
+		if busyGood(it, s, buy, kind, o) {
+			ceiling = trendDiscount(s.Recent, s, o)
 		}
 		refFair = s.Fair
 		rate = s.RobustPerDay

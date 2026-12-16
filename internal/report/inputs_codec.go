@@ -12,7 +12,7 @@ import (
 // InputsVersion is stored with every flip_history row; the backtest replays only rows built
 // with the current one. Bump it whenever BuildFlipInputs computes anything differently, so
 // inputs stored by older code are rebuilt instead of replayed.
-const InputsVersion = "1"
+const InputsVersion = "2"
 
 // EncodeAll and DecodeAll are safe for concurrent use.
 var (

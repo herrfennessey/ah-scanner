@@ -103,6 +103,32 @@ func atOrAbove(l []SaleLevel, p int64) (units, sales int64) {
 	return
 }
 
+const (
+	recentHours = 3 // FlipStat.Recent looks back this far
+	recentSales = 5 // and needs this many purchases
+)
+
+// paidUnits is one purchase.
+type paidUnits struct{ price, units int64 }
+
+// recentPrice is the median price paid per unit, 0 under recentSales purchases.
+func recentPrice(p []paidUnits) int64 {
+	if len(p) < recentSales {
+		return 0
+	}
+	sort.Slice(p, func(i, j int) bool { return p[i].price < p[j].price })
+	var total, seen int64
+	for _, x := range p {
+		total += x.units
+	}
+	for _, x := range p {
+		if seen += x.units; seen*2 >= total {
+			return x.price
+		}
+	}
+	return 0
+}
+
 func idList(keep []Key) string {
 	seen := map[int64]bool{}
 	var ids []string
@@ -143,6 +169,7 @@ func addEvidence(ctx context.Context, db *sql.DB, house int64, faction string, k
 		return nil, fmt.Errorf("evidence sales: %w", err)
 	}
 	day := map[Key][]int64{}
+	recent := map[Key][]paidUnits{}
 	for rows.Next() {
 		var k Key
 		var ts, units, price int64
@@ -160,6 +187,10 @@ func addEvidence(ctx context.Context, db *sql.DB, house int64, faction string, k
 		}
 		if ts > at-24*3600 {
 			day[k] = append(day[k], price)
+			s.Sales24++
+		}
+		if ts > at-recentHours*3600 {
+			recent[k] = append(recent[k], paidUnits{price, units})
 		}
 	}
 	rows.Close()
@@ -171,6 +202,9 @@ func addEvidence(ctx context.Context, db *sql.DB, house int64, faction string, k
 			sort.Slice(p, func(i, j int) bool { return p[i] < p[j] })
 			stat(k).Clearing = p[len(p)/2]
 		}
+	}
+	for k, p := range recent {
+		stat(k).Recent = recentPrice(p)
 	}
 
 	// Trend of the median asking price over the last 24 hours, by the median of the slopes
