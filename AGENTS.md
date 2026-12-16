@@ -114,9 +114,9 @@ locally), `config` (yaml + env secrets).
 ## Commit messages: Conventional Commits
 
 Every commit on a branch that will merge to `main` uses
-[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). semantic-release reads
-them on each push to `main` (go-semantic-release, `.github/workflows/build.yml`) to pick the
-next version, build the image with it, then tag the commit and publish the GitHub release:
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). `scripts/next-version.sh`
+reads them on each push to `main` (`.github/workflows/build.yml`) to pick the next version, build
+the image with it, then tag the commit and publish the GitHub release:
 
 | Prefix | Use for | Release |
 |---|---|---|
@@ -146,10 +146,10 @@ image) is `fix:` or `feat:`; only those two types release.
   or commit you expect.
 - Stacked PRs: merge the base PR, wait for GitHub to retarget the next one to `main`, then merge
   it. A PR merged into a branch that already merged doesn't reach `main` or the image.
-- To bring a PR branch up to date, rebase it onto `main`; don't merge `main` into it. go-semantic-
-  release walks commits by date and stops at the last release, so a `feat`/`fix` committed before
-  a release that merged in the meantime is skipped and nothing is released (#24 shipped untagged
-  this way). If it happens, release with an empty commit: `git commit --allow-empty -m "feat(...): ..."`.
+- To bring a PR branch up to date, rebase it onto `main`; don't merge `main` into it.
+- The next version comes from every commit in `last-tag..HEAD` by ancestry, so the order PRs were
+  written or merged in doesn't matter. (go-semantic-release walked commits by date and skipped
+  any `feat`/`fix` older than the last release: #24 and #44 shipped without a release that way.)
 
 ## Before pushing
 

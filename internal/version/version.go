@@ -4,7 +4,7 @@ package version
 import "runtime/debug"
 
 // Version is set at build time: -ldflags "-X github.com/herrfennessey/ah-scanner/internal/version.Version=v1.2.3".
-// Release images carry the semantic-release version, other images `git describe` output
+// Release images carry the release version, other images `git describe` output
 // (e.g. v1.2.3-4-gabc1234).
 var Version = ""
 

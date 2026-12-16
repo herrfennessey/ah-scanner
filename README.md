@@ -244,7 +244,7 @@ One Go binary, one SQLite file, one Docker container on the NUC.
 ## Versions and releases
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) (see
-`AGENTS.md`). Each push to `main` works out the next version with go-semantic-release (`feat` →
+`AGENTS.md`). Each push to `main` works out the next version with `scripts/next-version.sh` (`feat` →
 minor, `fix` → patch, breaking → major), builds and pushes the image, then tags the commit and
 publishes a GitHub release. Every image is pushed as `latest` and `sha-<commit>`; a release's
 image also as `v<version>`, which you can pin with `IMAGE_TAG=v1.2.3` in the NUC's `.env`.
