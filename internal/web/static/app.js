@@ -734,6 +734,13 @@ async function renderStatus() {
     return `${factionName(faction)} · ${kind === "commodity" ? "Commodities" : "Gear"}`;
   };
   const resultText = { applied: "New data", identical: "Republished, no changes", not_modified: "No change since last scan", error: "Failed" };
+  // The status file keeps a feed's last error after it recovers: only a feed failing now is red.
+  const feedError = (f) => {
+    if (!f.last_error) return "";
+    if (f.consecutive_failures) return `<p class="fine error">${esc(f.last_error)}</p>`;
+    const when = f.last_error_at ? ` ${ago(Date.parse(f.last_error_at) / 1000)}` : "";
+    return `<p class="fine">Recovered. Last error${when}: ${esc(f.last_error)}</p>`;
+  };
   const feeds = Object.entries(s.feeds || {}).sort(([a], [b]) => feedName(a).localeCompare(feedName(b)));
   view.innerHTML = `
     <section class="panel">
@@ -742,7 +749,7 @@ async function renderStatus() {
       <div class="kv"><div><b>Failed in a row</b><small>alerts after 3</small></div><div class="val ${s.consecutive_failed_cycles ? "error" : ""}">${s.consecutive_failed_cycles}</div></div>
       <div class="kv"><div><b>Version</b><small>build running the collector</small></div><div class="val">${esc(s.version || "unknown")}</div></div>
       <div class="kv"><div><b>Nightly rollup and backup</b></div><div class="val">${s.last_maintenance ? ago(Date.parse(s.last_maintenance) / 1000) : "not yet"}</div></div>
-      ${s.last_error ? `<p class="fine error">Last error: ${esc(s.last_error)}</p>` : ""}
+      ${s.last_error && s.consecutive_failed_cycles ? `<p class="fine error">Last error: ${esc(s.last_error)}</p>` : ""}
     </section>
     <div class="status-grid" style="margin-top:16px">${feeds.map(([k, f]) => `
       <section class="panel">
@@ -751,7 +758,7 @@ async function renderStatus() {
         <div class="kv"><div><b>Last result</b><small>${count(f.applied_count)} with new data · ${count(f.not_modified_count)} unchanged</small></div><div class="val">${esc(resultText[f.last_result] || f.last_result)}</div></div>
         <div class="kv"><div><b>Auctions</b></div><div class="val">${count(f.n_auctions)}</div></div>
         ${f.publish_lag_seconds ? `<div class="kv"><div><b>Fetched after publish</b><small>how long after Blizzard published the last update</small></div><div class="val">${f.publish_lag_seconds < 120 ? `${f.publish_lag_seconds} s` : `${Math.round(f.publish_lag_seconds / 60)} min`}</div></div>` : ""}
-        ${f.last_error ? `<p class="fine error">${esc(f.last_error)}</p>` : ""}
+        ${feedError(f)}
       </section>`).join("")}</div>`;
 }
 
