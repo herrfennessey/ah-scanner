@@ -291,3 +291,30 @@ func TestFillMatchingTheCheapestIsNotUndercut(t *testing.T) {
 		t.Fatalf("matched by a newer listing: %+v", tr)
 	}
 }
+
+// Someone matches our 10s after we post and sells out within the hour: those buyers took theirs
+// first, so they aren't ours. The older wall's buyers still are.
+func TestFillLeavesANewerMatchItsOwnBuyers(t *testing.T) {
+	st, t0 := scenario(t)
+	if _, err := st.DB.Exec(`INSERT INTO auction (house_id, kind, auction_id, item_id, variant, unit_price, qty_first, qty_last, first_seen, last_seen, closed_at, outcome)
+		VALUES (113, 'commodity', 999, 7, '', 1000, 30, 10, ?, ?, ?, 'sold')`, t0+1800, t0+3000, t0+3600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`INSERT INTO sale_event (house_id, kind, auction_id, item_id, variant, ts, units, unit_price, outcome)
+		VALUES (113, 'commodity', 999, 7, '', ?, 20, 1000, 'partial')`, t0+3000); err != nil {
+		t.Fatal(err)
+	}
+	flip := report.Flip{ItemID: 7, BuyUnits: 100, BuyUpTo: 500, BuyCost: 50000, SellAt: 1000, DepositAtRisk: 100, Play: report.PlayHold, Match: true}
+	for _, c := range []struct {
+		price, sold int64
+	}{{1000, 48}, {999, 78}} { // under its price, its buyers would have taken ours
+		tr := Trade{Flip: flip, cut: 0.05}
+		tr.Flip.SellAt = c.price
+		if err := fill(context.Background(), st.DB, 113, t0, &tr); err != nil {
+			t.Fatal(err)
+		}
+		if tr.Sold != c.sold {
+			t.Errorf("at %d: sold %d, want %d", c.price, tr.Sold, c.sold)
+		}
+	}
+}
