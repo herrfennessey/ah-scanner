@@ -590,6 +590,10 @@ table.prof .neg { color: var(--up); }
 table.prof .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; white-space: nowrap; }
 .sk-cell { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sk-y { color: #ffd100; } .sk-g { color: #40bf40; } .sk-gr { color: #9d9d9d; }
+/* hiding a recipe by hand */
+table.prof .prof-hide { font-size: 12px; color: var(--muted); margin-left: 6px; }
+table.prof .prof-hide:hover, table.prof .prof-hide:focus-visible { color: var(--gold-hi); }
+table.prof tr.prof-off > td { opacity: .55; }
 /* the trainer window's colours, from "my skill" */
 tr.sk-orange td:first-child { box-shadow: inset 3px 0 0 #ff8040; }
 tr.sk-yellow td:first-child { box-shadow: inset 3px 0 0 #ffd100; }

@@ -1585,9 +1585,17 @@ async function renderProfessions() {
     const pick = $("#prof-pick");
     if (pick && gen === profGen) pick.innerHTML = list.map((p) => `<option value="${esc(p.key)}" ${p.key === f.prof ? "selected" : ""}>${esc(p.name)} (${count(p.recipes)})</option>`).join("");
   }).catch(() => {});
-  let d = null;
+  let d = null, showHidden = false;
   const open = new Set();
   const out = $("#prof-out");
+  // Recipes hidden by hand (a pattern you don't have), kept in this browser.
+  const hidden = new Set(store.get("profHidden", []));
+  const toggleHidden = (key) => {
+    const k = `${f.prof}:${key}`;
+    hidden.has(k) ? hidden.delete(k) : hidden.add(k);
+    store.set("profHidden", [...hidden]);
+    draw();
+  };
   const sortVal = (r) => {
     const h = r.houses[0] || {}, b = r.houses[1] || {};
     switch (f.sort) {
@@ -1624,10 +1632,13 @@ async function renderProfessions() {
       if (f.minSold && (h.sold_lo || 0) < f.minSold) return false;
       return true;
     });
+    const isHidden = (r) => hidden.has(`${d.profession}:${r.recipe}`);
+    const nHidden = rows.filter(isHidden).length;
+    if (!showHidden) rows = rows.filter((r) => !isHidden(r));
     const sgn = f.dir === "asc" ? 1 : -1;
     rows.sort((a, b) => {
       const x = sortVal(a), y = sortVal(b);
-      return (typeof x === "string" ? x.localeCompare(y) : x - y) * sgn || a.name.localeCompare(b.name);
+      return isHidden(a) - isHidden(b) || (typeof x === "string" ? x.localeCompare(y) : x - y) * sgn || a.name.localeCompare(b.name);
     });
     const th = (key, label, title = "") => `<th data-sort="${key}" ${title ? `title="${esc(title)}"` : ""} class="sortable ${f.sort === key ? "sorted " + f.dir : ""}" aria-sort="${f.sort === key ? (f.dir === "asc" ? "ascending" : "descending") : "none"}">${label}</th>`;
     const bw = d.houses[1];
@@ -1636,8 +1647,10 @@ async function renderProfessions() {
       const key = `${r.recipe}`;
       const tag = r.on_forever_list ? "" : ` <span class="tag" title="No row on the Forever pattern list${r.origin !== "both" ? `; ${esc(r.origin)}` : ""}">not on list</span>`;
       const src = r.source && r.source !== "?" ? ` <span class="sub-num">${esc(r.source)}</span>` : "";
-      return `<tr class="prof-row ${skillClass(r, f.skill)}" data-key="${key}" tabindex="0" aria-expanded="${open.has(key)}">
-        <td>${supplyItem(items, r.item, `${r.per > 1 ? `<span class="sub-num">makes ${r.per}</span>` : ""}`)}${tag}</td>
+      const off = isHidden(r);
+      const hide = ` <button type="button" class="linkish prof-hide" data-hide="${key}" aria-label="${off ? "Unhide" : "Hide"} ${esc(r.name)}" title="${off ? "Put it back in the list" : "Hide this recipe, e.g. if you don't have the pattern"}">${off ? "Unhide" : "Hide"}</button>`;
+      return `<tr class="prof-row ${skillClass(r, f.skill)}${off ? " prof-off" : ""}" data-key="${key}" tabindex="0" aria-expanded="${open.has(key)}">
+        <td>${supplyItem(items, r.item, `${r.per > 1 ? `<span class="sub-num">makes ${r.per}</span>` : ""}${hide}`)}${tag}</td>
         <td data-label="Learn">${skillNum(r.learn)}${src}</td>
         <td data-label="Yellow / green / grey" class="sk-cell">${r.yellow ? `<span class="sk-y">${r.yellow}</span> <span class="sk-g">${r.green}</span> <span class="sk-gr">${r.grey}</span>` : `<span class="none">?</span>`}</td>
         <td data-label="Cost">${r.cost_ok ? money(r.cost) : `<span class="none" title="Not enough of a material listed on Horde">short</span>`}</td>
@@ -1652,7 +1665,7 @@ async function renderProfessions() {
     }).join("");
     const asOf = d.houses.map((h) => `${esc(houseShort(h))} ${ago(h.as_of)}${h.partial ? " (today only)" : ""}`).join(", ");
     out.innerHTML = `
-      <p class="fine">${count(rows.length)} of ${count(d.rows.length)} recipes. Click a recipe for its materials, break-even and the price for ${plain(d.target)} profit.</p>
+      <p class="fine">${count(rows.length)} of ${count(d.rows.length)} recipes. Click a recipe for its materials, break-even and the price for ${plain(d.target)} profit.${nHidden ? ` <button type="button" class="linkish" data-show-hidden aria-pressed="${showHidden}">${showHidden ? "Put away" : "Show"} ${count(nHidden)} hidden</button>` : ""}</p>
       <div class="scroll-x"><table class="mini flips prof">
         <thead><tr>${th("name", "Recipe")}${th("learn", "Learn", "Skill to learn it (Forever pattern list)")}${th("yellow", "Y / G / Gr", "Skill where it turns yellow, green, grey")}${th("cost", "Cost", "One craft's materials, bought through the Horde listings")}${th("list", "Paid", "Median of what buyers paid on Horde")}${th("profit", "Profit", "Per craft if it sells on the first post, after the cut")}${th("craft", "Craft", "Craft now: a batch's materials cost no more than their median over the past 3 days, and it clears your target profit")}${th("roi", "ROI")}${th("sold", "Sold/d", "Units sold per day on Horde, the tracker's lower bound")}${th("below", "≤ Paid", "Units listed at or below what buyers paid")}${bw ? th("bwprofit", `${esc(houseShort(bw))} profit`) + th("bwsold", "Sold/d") : ""}</tr></thead>
         <tbody>${body || `<tr><td colspan="12">${emptyState("No recipes match", "Loosen the filters above.")}</td></tr>`}</tbody>
@@ -1685,6 +1698,8 @@ async function renderProfessions() {
   });
   $("#prof-form").addEventListener("change", (e) => {
     const t = e.target;
+    // Already applied while typing; redrawing as the field loses focus would swallow the click.
+    if (t.name === "skill" || t.name === "minSold") return;
     if (t.type === "checkbox") f[t.name] = t.checked;
     else if (t.name === "prof") f.prof = t.value;
     else f[t.name] = Math.max(0, +t.value || 0);
@@ -1700,11 +1715,15 @@ async function renderProfessions() {
       f.sort = k; store.set("profSort", f.sort); store.set("profDir", f.dir);
       return draw();
     }
+    if (e.target.closest("[data-show-hidden]")) { showHidden = !showHidden; return draw(); }
+    const hb = e.target.closest("[data-hide]");
+    if (hb) return toggleHidden(hb.dataset.hide);
     if (e.target.closest("a, [data-tip-item], details")) return;
     const tr = e.target.closest("tr.prof-row");
     if (tr) { open.has(tr.dataset.key) ? open.delete(tr.dataset.key) : open.add(tr.dataset.key); draw(); }
   });
   out.addEventListener("keydown", (e) => {
+    if (e.target.closest("button")) return;
     const tr = e.target.closest("tr.prof-row");
     if (tr && e.key === "Enter") { open.has(tr.dataset.key) ? open.delete(tr.dataset.key) : open.add(tr.dataset.key); draw(); out.querySelector(`tr[data-key="${tr.dataset.key}"]`)?.focus(); }
   });

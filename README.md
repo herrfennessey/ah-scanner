@@ -213,6 +213,8 @@ off-hand weapons had no samples and show a range (≈).
   The collector prices every recipe's batch after each scan into `craft_history` (4 days; the first
   run backfills from the auction history). In a replay (`research/crafttime.py`, Nov 21 – Dec 3)
   this saved a median 4.7% per batch against buying at once.
+- **Hide** takes a recipe off the list, e.g. one whose pattern you don't have. "Show n hidden" brings
+  them back at the bottom, whatever the sort, to unhide. Remembered per browser, not on the server.
 - Crafts with random suffixes (Wild Leather), BoP output and too few purchases show their state,
   never a made-up profit.
 - **Skill**: learn, yellow, green and grey levels; "my skill" colours rows like the trainer
