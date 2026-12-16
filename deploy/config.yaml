@@ -60,6 +60,8 @@ alert:
                             # Set AHC_ALERT_URL in .env instead: a public ntfy topic's name is its password
   after_fail: 3             # consecutive failed cycles before alerting
   click: ""                 # web UI as your phone reaches it (e.g. http://nuc:4653); tapping an alert opens it
+  resets: true              # alert when a busy Horde commodity is dumped under its usual price (README: Price resets)
+  reset_min_gold: 3         # least profit worth an alert
 
 # Supply tab (Durotar Supply and Logistics). The API doesn't say what a writ's Coin Pouch holds;
 # these are copper estimates from guides (Journeyman ~22–45s, Expert ~50–90s, Artisan ~75s).

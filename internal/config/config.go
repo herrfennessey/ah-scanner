@@ -93,6 +93,10 @@ type Alert struct {
 	// Click is the web UI's base address as the phone sees it (e.g. http://nuc:4653); tapping
 	// an alert opens the matching page there. Empty = alerts open nothing.
 	Click string `yaml:"click"`
+	// Resets alerts when many units are dumped under a busy Horde commodity's usual price: buy them
+	// all and relist at that price. ResetMinGold is the least profit worth an alert (default 3).
+	Resets       bool    `yaml:"resets"`
+	ResetMinGold float64 `yaml:"reset_min_gold"`
 }
 
 // Schedule holds standard 5-field cron expressions, evaluated in Europe/Berlin. Collect may
@@ -219,6 +223,9 @@ func Load(path string) (Config, error) {
 	}
 	if c.TokenURL == "" {
 		c.TokenURL = "https://oauth.battle.net/token"
+	}
+	if c.Alert.ResetMinGold <= 0 {
+		c.Alert.ResetMinGold = 3
 	}
 	if c.Alert.AfterFail <= 0 {
 		c.Alert.AfterFail = 3
