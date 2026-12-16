@@ -3,7 +3,7 @@
     python research/build.py [-db data/ahc.db] [-out research/cache]
 
 Per house (commodities only), writes <out>/<house>.pkl holding:
-  T      snapshot times (last_modified), sorted
+  T      snapshot times (last_modified, else fetched_at: the collector's data time), sorted
   book   {t: DataFrame[item, price, qty, aid, last_seen]} the bottom of each item's book at t
          (up to BOOK_RANK cheapest listings, at most BOOK_MULT x the floor), qty = units left at t
   feat   DataFrame indexed (t, item): what a strategy may know at t (past data only, see FEATURES)
@@ -43,7 +43,7 @@ def build_house(db, h):
         where house_id={h} and kind='commodity' and unit_price>0""", db)
     se = pd.read_sql(f"""select auction_id aid, item_id item, ts, units, unit_price price
         from sale_event where house_id={h} and kind='commodity'""", db)
-    T = np.array(sorted(pd.read_sql(f"select distinct last_modified t from snapshot where house_id={h} and kind='commodity'", db).t))
+    T = np.array(sorted(pd.read_sql(f"select distinct coalesce(nullif(last_modified,0), fetched_at) t from snapshot where house_id={h} and kind='commodity'", db).t))
     # The collector writes last_seen only when an auction changes (or closes): one still open was
     # seen in every scan since, up to the latest.
     if len(T):

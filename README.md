@@ -59,6 +59,11 @@ On what buyers do, not what sellers ask:
   left over from before a crash can't make a dump look like a bargain. It's also capped at the
   7-day market value, except on Neutral → Horde when the price isn't falling: a market that
   moved up sells at what buyers pay now (in the backtest the same for relists lost money).
+- **Busy trade goods, Neutral → Horde** (50+ purchases on Horde in 24 hours): capped at the median
+  paid per unit over the last **3 hours** instead (5+ purchases), so a jump shows sooner and a drop
+  does too. A slipping asking price still marks it down, and one falling over 10% a day keeps the
+  24-hour rule. The return asked for is the usual one: 10% earned less than 20% with half the demand
+  (`research/quickflip.py`). The addon's live deals keep the 24-hour price.
 - At least **2 purchases at or above the resale price** in the last 12 hours. The amount bought
   must fit the purchases at or above that price over the last 2 days, and your units plus
   everything listed within 10% of your price must sell within the play's window.
