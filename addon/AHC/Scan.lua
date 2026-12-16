@@ -65,10 +65,43 @@ local function judgeSoon()
   end)
 end
 
-local function addBrowse(results)
+-- The browse query being answered, nil until one is sent at this auction house. The client keeps its
+-- result list and fires UPDATED again, without a query, when one item's line changes; that list can
+-- be old, or the other auction house's. So only a query's own results count as a read:
+-- {at = when it was sent, pending = no results yet, full = asks for everything, lines = the list as
+-- last seen, by item key, ids = the items in it}.
+local batch
+
+local function startBatch(full)
+  batch = {at = time(), pending = true, full = full, lines = {}, ids = {}}
+end
+
+local function isFull(q)
+  return type(q) == "table" and (q.searchString or "") == "" and next(q.filters or {}) == nil
+    and next(q.itemClassFilters or {}) == nil and (q.minLevel or 0) == 0 and (q.maxLevel or 0) == 0
+end
+
+hooksecurefunc(C_AuctionHouse, "SendBrowseQuery", function(q) startBatch(isFull(q)) end)
+for _, name in ipairs({"SearchForItemKeys", "SearchForFavorites"}) do
+  pcall(hooksecurefunc, C_AuctionHouse, name, function() startBatch(false) end)
+end
+
+-- note records a line of the list and says whether it's new or changed.
+local function note(r)
+  local k = r.itemKey
+  local key = ("%s:%s:%s:%s"):format(k.itemID, k.itemLevel or 0, k.itemSuffix or 0, k.battlePetSpeciesID or 0)
+  local line = ("%s:%s"):format(r.minPrice or 0, r.totalQuantity or 0)
+  local changed = batch.lines[key] ~= line
+  batch.lines[key], batch.ids[k.itemID] = line, true
+  return changed
+end
+
+-- addBrowse reads lines of the result list. With refresh (no new query) only changed lines are news,
+-- and an opened item keeps its listings.
+local function addBrowse(results, refresh)
   for _, r in ipairs(results or {}) do
     local id = r.itemKey and r.itemKey.itemID
-    if id then
+    if id and (note(r) or not refresh) and not (refresh and AHC.Visit.exact[id]) then
       -- Newer news about the item than an earlier search: the browse stands until it's searched again.
       AHC.Visit.exact[id] = nil
       if (r.totalQuantity or 0) > 0 and (r.minPrice or 0) > 0 then
@@ -76,6 +109,18 @@ local function addBrowse(results)
       else
         AHC.Visit.browse[id] = nil
       end
+    end
+  end
+end
+
+-- dropGone: once a full scan has every result, what was read before it and isn't in it is gone. An
+-- empty one is a failed scan, not an empty auction house.
+local function dropGone()
+  if not batch.full or next(batch.ids) == nil or not C_AuctionHouse.HasFullBrowseResults() then return end
+  batch.full = false
+  for _, t in ipairs({AHC.Visit.browse, AHC.Visit.exact}) do
+    for id, r in pairs(t) do
+      if not batch.ids[id] and (r.at or 0) < batch.at then t[id] = nil end
     end
   end
 end
@@ -116,19 +161,27 @@ for _, e in ipairs({"AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_HOUSE
 end
 frame:SetScript("OnEvent", function(_, event, arg)
   if event == "AUCTION_HOUSE_SHOW" then
+    batch = nil -- what the client still lists is from an earlier visit
     newVisit(detect())
     judgeSoon() -- show what's kept from earlier visits
   elseif event == "AUCTION_HOUSE_CLOSED" then
     override = nil
+    batch = nil
     AHC.LastDeals = nil
     newVisit(nil)
   elseif not C_AuctionHouse then
     return
   elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
-    addBrowse(C_AuctionHouse.GetBrowseResults())
+    if not batch then return end
+    local refresh = not batch.pending
+    batch.pending = false
+    addBrowse(C_AuctionHouse.GetBrowseResults(), refresh)
+    dropGone()
     judgeSoon()
   elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+    if not batch or batch.pending then return end -- an earlier query's
     addBrowse(arg)
+    dropGone()
     judgeSoon()
   elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "COMMODITY_SEARCH_RESULTS_ADDED" then
     readCommodity(arg)

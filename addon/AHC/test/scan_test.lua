@@ -40,13 +40,30 @@ local function runAll()
 end
 
 local browse, commodity, items = {}, {}, {}
+local complete = true -- the client holds every result of the last query
 C_AuctionHouse = {
+  SendBrowseQuery = function() end,
+  SearchForItemKeys = function() end,
+  HasFullBrowseResults = function() return complete end,
   GetBrowseResults = function() return browse end,
   GetNumCommoditySearchResults = function(id) return #(commodity[id] or {}) end,
   GetCommoditySearchResultInfo = function(id, i) return commodity[id][i] end,
   GetNumItemSearchResults = function(key) return #(items[key.itemID] or {}) end,
   GetItemSearchResultInfo = function(key, i) return items[key.itemID][i] end,
 }
+hooksecurefunc = function(t, name, fn)
+  local orig = t[name]
+  if not orig then error("hooksecurefunc(): " .. name .. " is not a function") end
+  t[name] = function(...) orig(...); fn(...) end
+end
+local FULL = {searchString = "", sorts = {}, filters = {}, itemClassFilters = {}} -- Auctionator's full scan
+-- search sends a query and brings its first results.
+local function search(results, query)
+  C_AuctionHouse.SendBrowseQuery(query or {searchString = "x", sorts = {}, filters = {}, itemClassFilters = {}})
+  browse = results
+  fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+end
+local function row(id, min, qty) return {itemKey = {itemID = id}, minPrice = min, totalQuantity = qty or 10} end
 local faction, subzone = "Horde", "Undercity"
 UnitFactionGroup = function() return faction end
 GetSubZoneText = function() return subzone end
@@ -82,8 +99,7 @@ eq("Undercity is Horde", AHC.Visit.house, 113)
 
 -- A browse (Auctionator's full scan): cheapest price and total per item, a lead. Several events
 -- in a row are judged once.
-browse = {{itemKey = {itemID = 7}, minPrice = 500, totalQuantity = 100}}
-fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+search({{itemKey = {itemID = 7}, minPrice = 500, totalQuantity = 100}})
 fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {{itemKey = {itemID = 8}, minPrice = 1, totalQuantity = 1}})
 eq("judged later", calls, 0)
 runAll()
@@ -117,12 +133,10 @@ runAll()
 eq("gone", got and #got, 0)
 
 -- A browse after that is newer news about the item: a lead again.
-browse = {{itemKey = {itemID = 7}, minPrice = 600, totalQuantity = 10}}
-fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+search({{itemKey = {itemID = 7}, minPrice = 600, totalQuantity = 10}})
 runAll()
 eq("newer browse", got and got[1] and got[1].lead, true)
-browse = {{itemKey = {itemID = 7}, minPrice = 0, totalQuantity = 0}}
-fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+search({{itemKey = {itemID = 7}, minPrice = 0, totalQuantity = 0}})
 runAll()
 eq("browse none left", got and #got, 0)
 
@@ -168,7 +182,7 @@ eq("expired no deals", #(AHC.LastDeals or {}), 0)
 -- A failure while judging is printed, not lost (the game hides Lua errors by default).
 local judge = AHC.Judge
 AHC.Judge = function() error("boom") end
-fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+search({row(7, 500)})
 local ok2 = pcall(runAll)
 eq("judging failure caught", ok2, true)
 eq("judging failure printed", printed[#printed] and printed[#printed]:find("boom") ~= nil, true)
@@ -184,6 +198,82 @@ fire("AUCTION_HOUSE_CLOSED")
 eq("closed clears", next(AHC.Visit.exact), nil)
 fire("AUCTION_HOUSE_SHOW")
 eq("override cleared on close", AHC.Visit.house, nil)
+
+-- Results left over from the other auction house are not this one's, however they arrive.
+fire("AUCTION_HOUSE_CLOSED")
+clock = clock + 7200
+local function visit(f, z)
+  fire("AUCTION_HOUSE_CLOSED")
+  faction, subzone = f, z
+  fire("AUCTION_HOUSE_SHOW")
+  runAll()
+end
+local function min(id) return AHC.Visit.browse[id] and AHC.Visit.browse[id].min end
+visit("Horde", "Undercity")
+search({row(7, 500), row(8, 500)})
+visit(nil, "Booty Bay")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {row(8, 500)})
+runAll()
+eq("leftover results ignored", AHC.VisitInfo().read, 0)
+search({row(7, 3000)})
+eq("this house's results read", min(7), 3000)
+eq("only this house's", AHC.VisitInfo().read, 1)
+visit("Horde", "Undercity")
+eq("Horde's reads untouched", min(7), 500)
+C_AuctionHouse.SearchForItemKeys({})
+browse = {row(7, 450)}
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+eq("item key searches are read too", min(7), 450)
+
+-- The client fires UPDATED again, without a query, when one item's line in the list changes: only
+-- that line is news, and an opened item keeps its listings.
+search({row(7, 500), row(8, 500), row(9, 500)})
+local read = clock
+commodity[7] = {{unitPrice = 3000, quantity = 10}}
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 7)
+clock = clock + 600
+browse = {row(7, 2900), row(8, 500), row(9, 700)}
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+runAll()
+eq("opened item keeps its listings", AHC.Visit.exact[7] and AHC.Visit.exact[7][1].unit, 3000)
+local again = false
+for _, r in ipairs(AHC.LastDeals) do again = again or r.id == 7 end
+eq("opened item not a lead again", again, false)
+eq("unchanged line keeps its age", AHC.Visit.browse[8].at, read)
+eq("changed line updated", min(9), 700)
+eq("changed line read now", AHC.Visit.browse[9].at, clock)
+search({row(7, 2800)})
+eq("a new search is newer than the opened item", min(7), 2800)
+eq("and replaces its listings", AHC.Visit.exact[7], nil)
+
+-- A completed full scan drops what it no longer finds; an unfinished or narrower one doesn't.
+visit("Horde", "Undercity")
+search({row(7, 500), row(8, 500), row(9, 500)}, FULL)
+fire("ITEM_SEARCH_RESULTS_UPDATED", {itemID = 9})
+clock = clock + 60
+search({row(7, 600)})
+eq("a search for one item drops nothing", min(8), 500)
+search({row(7, 600)}, {searchString = "", sorts = {}, filters = {}, itemClassFilters = {{classID = 2}}})
+eq("a category drops nothing", min(8), 500)
+complete = false
+search({row(7, 600)}, FULL)
+eq("an unfinished full scan drops nothing", min(8), 500)
+clock = clock + 60
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 7)
+commodity[5] = {{unitPrice = 5, quantity = 5}}
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 5)
+complete = true
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {row(10, 100)})
+runAll()
+eq("finished: sold-out lead dropped", min(8), nil)
+eq("finished: sold-out opened item dropped", AHC.Visit.exact[9], nil)
+eq("finished: item opened during the scan kept", AHC.Visit.exact[5] ~= nil, true)
+eq("finished: first page kept", AHC.Visit.exact[7] ~= nil, true)
+eq("finished: last page kept", min(10), 100)
+clock = clock + 60
+search({}, FULL)
+eq("an empty full scan is a failed one", min(10), 100)
 
 if failures > 0 then
   out(failures .. " failed"); os.exit(1)

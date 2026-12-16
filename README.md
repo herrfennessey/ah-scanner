@@ -457,8 +457,9 @@ Nothing is bought for you.
 - The **AHC Watch** Auctionator shopping list, rebuilt at login, holds the items with limits.
 - What's read piles up per house and is kept for an hour, also after closing the auction house
   (not over `/reload` or logging out): reopening it shows the list again, and the status line says
-  how long ago it was read. A new read of an item replaces the old one. No deals when the file is
-  more than 6 hours old.
+  how long ago it was read. A new read of an item replaces the old one, and a completed full scan
+  drops items it no longer finds. Results the game still shows from before you opened this auction
+  house are ignored. No deals when the file is more than 6 hours old.
 
 ### Install
 
