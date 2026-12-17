@@ -451,6 +451,18 @@ Nothing is bought for you.
   at least 1g (`minprofit` in the data, so it changes without an addon update). On a relist, live
   listings near the resale that the NUC didn't count shrink the cap, and a cheaper one lowers the
   resale and, in proportion, the most to pay.
+- **Opening by itself.** After a full scan the addon searches up to 60 promising items one at a
+  time: the leads, and what may be a ledge (below). It waits while you search, buy or post, and stops
+  when the auction house closes. Buying is always your click. The status line counts along and a chat
+  line sums up: `AHC: opened 23 of 23 items in 20 s: 1 ledge, 3 deals`.
+- **Ledges** (Horde only): units dumped under a thick shelf at the usual price, shown as `all 200`.
+  Buy every one and relist at the shelf's price; the newest listing at a price sells first. It's the
+  [price reset](#price-resets) rule on the live order book, so it catches dumps that are gone before
+  the next hourly scan. The NUC sends each busy item's dearest shelf (at most 2% over its usual price,
+  with 10 purchases at it or more in the last 12 hours), a day's sales and the deposit. A ledge leaves
+  the list 15 minutes after it was read, and none is shown with your own listing among the cheap ones.
+- **Ledge log.** Each of these scans is saved in `AHC_LOG` (`SavedVariables/AHC.lua`, written at
+  logout or `/reload`, the last 1000): items opened, seconds taken and the ledges found.
 - **Which house.** A Horde auctioneer means Horde; a factionless one in Booty Bay means Blackwater.
   Anywhere else the tab says the house is unknown: `/ahc house horde|blackwater` sets it until
   you close the auction house.
