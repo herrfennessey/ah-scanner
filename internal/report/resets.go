@@ -61,10 +61,7 @@ func PlanResets(items []FlipItem, h FlipHouse, usual func(Key) int64, o ResetOpt
 		if s == nil || !s.Evidence || s.Sales24 < resetSales24 || len(s.Book) < 2 {
 			continue
 		}
-		dep := float64(it.Deposit) * 24 / depositHours
-		if h.DepositMult > 0 {
-			dep *= h.DepositMult
-		}
+		dep := resetDeposit(it, h)
 		var all int64
 		for _, l := range s.Sold48 {
 			all += l.Q
@@ -110,6 +107,15 @@ func PlanResets(items []FlipItem, h FlipHouse, usual func(Key) int64, o ResetOpt
 	return out
 }
 
+// resetDeposit is the 24-hour deposit per unit.
+func resetDeposit(it FlipItem, h FlipHouse) float64 {
+	dep := float64(it.Deposit) * 24 / depositHours
+	if h.DepositMult > 0 {
+		dep *= h.DepositMult
+	}
+	return dep
+}
+
 // FindResets is PlanResets with each item's usual price: the median of its lowest price in the
 // commodity scans of the last 3 days.
 func FindResets(ctx context.Context, st *store.Store, in *FlipInputs, h FlipHouse, now time.Time, o ResetOptions) ([]Reset, error) {
@@ -121,6 +127,16 @@ func FindResets(ctx context.Context, st *store.Store, in *FlipInputs, h FlipHous
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	lows, err := usualLows(ctx, st, h.ID, ids, now)
+	if err != nil {
+		return nil, err
+	}
+	return PlanResets(in.Items, h, func(k Key) int64 { return lows[k] }, o), nil
+}
+
+// usualLows is each item's usual lowest price on a house: the median over the commodity scans of the
+// last 3 days. Items seen in too few scans are left out.
+func usualLows(ctx context.Context, st *store.Store, house int64, ids []int64, now time.Time) (map[Key]int64, error) {
 	b, err := json.Marshal(ids)
 	if err != nil {
 		return nil, err
@@ -129,7 +145,7 @@ func FindResets(ctx context.Context, st *store.Store, in *FlipInputs, h FlipHous
 		CROSS JOIN json_each(?) j
 		JOIN item_snapshot i ON i.snapshot_id=s.id AND i.item_id=j.value
 		WHERE s.house_id=? AND s.kind='commodity' AND s.fetched_at>? AND s.fetched_at<=? AND i.min_unit>0`,
-		string(b), h.ID, now.AddDate(0, 0, -resetUsualDays).Unix(), now.Unix())
+		string(b), house, now.AddDate(0, 0, -resetUsualDays).Unix(), now.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -146,12 +162,13 @@ func FindResets(ctx context.Context, st *store.Store, in *FlipInputs, h FlipHous
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return PlanResets(in.Items, h, func(k Key) int64 {
-		l := lows[k]
+	out := map[Key]int64{}
+	for k, l := range lows {
 		if len(l) < resetMinScans {
-			return 0
+			continue
 		}
 		sort.Slice(l, func(i, j int) bool { return l[i] < l[j] })
-		return l[len(l)/2]
-	}, o), nil
+		out[k] = l[len(l)/2]
+	}
+	return out, nil
 }

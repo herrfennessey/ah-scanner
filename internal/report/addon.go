@@ -273,6 +273,9 @@ type AddonData struct {
 	// MinProfit is the least a suggested deal must make, in copper; Deals by item.
 	MinProfit int64
 	Deals     map[int64]AddonDeal
+	// Ledges: limits for buying out units dumped under their usual price, by item, on LedgeHouse.
+	LedgeHouse int64
+	Ledges     map[int64]AddonLedge
 	// Crafts: whether now is a cheap moment to buy a product's materials, by product item.
 	Crafts map[int64]AddonCraft
 }
@@ -406,7 +409,17 @@ func (d *AddonData) Lua() []byte {
 		}
 		b.WriteString("}},\n")
 	}
-	b.WriteString("},\n}\n")
+	b.WriteString("},\n")
+	if d.LedgeHouse != 0 {
+		fmt.Fprintf(&b, "ledgerule={house=%d,profit=%d,cost=%d,roi=%g,gap=%g,band=%g},\nledges={\n",
+			d.LedgeHouse, resetMinProfit, resetMaxCost, resetMinROI, resetMinGap, resetShelfBand)
+		for _, id := range slices.Sorted(maps.Keys(d.Ledges)) {
+			l := d.Ledges[id]
+			fmt.Fprintf(&b, "[%d]={nm=%s,t=%d,n=%d,d=%s},\n", id, luaQuote(l.Name), l.MaxShelf, l.MaxUnits, strconv.FormatFloat(l.Deposit, 'f', -1, 64))
+		}
+		b.WriteString("},\n")
+	}
+	b.WriteString("}\n")
 	return b.Bytes()
 }
 
@@ -458,6 +471,15 @@ func BuildAddonData(ctx context.Context, st *store.Store, houses []FlipHouse, de
 		}
 		dl.Buy[l.BuyHouse] = AddonDealHouse{MaxBuy: l.MaxBuy, Cap: l.Cap, SellAt: l.SellAt, Net: l.Net, SellHouse: l.SellHouse, Near: l.Near, Play: string(l.Play)}
 		d.Deals[l.Item] = dl
+	}
+	for _, h := range houses {
+		if h.Faction != "horde" || h.ViewOnly || !h.Tracked { // the only house the rule was replayed on
+			continue
+		}
+		d.LedgeHouse = h.ID
+		if d.Ledges, err = LedgeLimits(ctx, st, in, h, now); err != nil {
+			return nil, err
+		}
 	}
 	return d, nil
 }

@@ -115,6 +115,17 @@ function AHC.Judge(data, house, visit, now)
       end
     end
   end
+  -- A ledge and a deal on the same item buy the same units: keep the better one.
+  local at = {}
+  for i, r in ipairs(rows) do at[r.id] = i end
+  for id, ls in pairs(AHC.FindLedge and exact or {}) do
+    local l = AHC.FindLedge(data, house, id, ls, now)
+    if l and not at[id] then
+      rows[#rows + 1] = l
+    elseif l and l.profit > rows[at[id]].profit then
+      rows[at[id]] = l
+    end
+  end
   table.sort(rows, function(a, b)
     if a.profit ~= b.profit then return a.profit > b.profit end
     return a.id < b.id
@@ -138,6 +149,10 @@ end
 -- lead "Thunderwood from 1g20s (limit 1g45s), resell ~1g80s on Horde, hold  up to +38g".
 function AHC.DealLine(r)
   local play = (r.play or ""):gsub("_", " ")
+  if r.ledge then
+    return ("%s: buy all %d up to %s (%s), relist at %s on %s  +%s"):format(r.name or ("item " .. tostring(r.id)), r.units,
+      AHC.Money(r.price), AHC.Money(r.cost), AHC.Money(r.sell), HOUSES[r.sellHouse] or tostring(r.sellHouse), AHC.Money(r.profit))
+  end
   if r.lead then
     return ("%s from %s (limit %s), resell ~%s on %s, %s  up to +%s"):format(r.name or ("item " .. tostring(r.id)),
       AHC.Money(r.price), AHC.Money(r.limit), AHC.Money(r.sell), HOUSES[r.sellHouse] or tostring(r.sellHouse), play,

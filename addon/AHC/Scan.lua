@@ -2,6 +2,7 @@
 -- has the modern auction house (C_AuctionHouse) without ReplicateItems: Auctionator's full scan is
 -- a browse, which gives each item's cheapest price and total units only (leads); opening an item
 -- (a commodity or item search) gives every listing (exact deals).
+-- Open.lua opens the promising ones by itself after a full scan.
 AHC = AHC or {}
 AHC.OnDeals = AHC.OnDeals or function() end
 
@@ -72,6 +73,8 @@ end
 -- last seen, by item key, ids = the items in it}.
 local batch
 
+AHC.JudgeSoon = judgeSoon
+
 local function startBatch(full)
   batch = {at = time(), pending = true, full = full, lines = {}, ids = {}}
 end
@@ -105,7 +108,7 @@ local function addBrowse(results, refresh)
       -- Newer news about the item than an earlier search: the browse stands until it's searched again.
       AHC.Visit.exact[id] = nil
       if (r.totalQuantity or 0) > 0 and (r.minPrice or 0) > 0 then
-        AHC.Visit.browse[id] = {min = r.minPrice, qty = r.totalQuantity, at = time()}
+        AHC.Visit.browse[id] = {min = r.minPrice, qty = r.totalQuantity, at = time(), key = r.itemKey}
       else
         AHC.Visit.browse[id] = nil
       end
@@ -123,14 +126,17 @@ local function dropGone()
       if not batch.ids[id] and (r.at or 0) < batch.at then t[id] = nil end
     end
   end
+  if AHC.OnFullScan then AHC.OnFullScan() end
 end
 
 local function readCommodity(id)
   local ls = {}
   for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) or 0 do
     local r = C_AuctionHouse.GetCommoditySearchResultInfo(id, i)
-    if r then ls[#ls + 1] = {unit = r.unitPrice or 0, count = r.quantity or 0} end
+    if r then ls[#ls + 1] = {unit = r.unitPrice or 0, count = r.quantity or 0,
+      own = r.containsOwnerItem or (r.owners and r.owners[1] == "player") or nil} end
   end
+  if #ls == 0 and AHC.AskAgain and AHC.AskAgain(id) then return end
   ls.at = time()
   AHC.Visit.exact[id] = ls
 end
@@ -144,6 +150,7 @@ local function readItem(key)
     local q, buyout = r and r.quantity or 0, r and r.buyoutAmount or 0
     if q > 0 then ls[#ls + 1] = {unit = buyout > 0 and buyout / q or 0, count = q} end
   end
+  if #ls == 0 and AHC.AskAgain and AHC.AskAgain(id) then return end
   ls.at = time()
   AHC.Visit.exact[id] = ls
 end

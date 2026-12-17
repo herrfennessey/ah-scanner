@@ -153,7 +153,7 @@ function AHC.DealCells(r)
   if play ~= "" then resell = resell .. ", " .. play end
   return {
     item = r.name or ("#" .. tostring(r.id)),
-    qty = r.lead and "open item" or tostring(r.units),
+    qty = r.lead and "open item" or r.ledge and ("all %d"):format(r.units) or tostring(r.units),
     price = AHC.Coins(r.price),
     limit = AHC.Coins(r.limit),
     resell = resell,
@@ -229,6 +229,7 @@ local function statusText()
   local read = ("%d items read"):format(shown.info.read or 0)
   if shown.info.newest then read = read .. (" %d min ago"):format(math.floor((time() - shown.info.newest) / 60)) end
   parts[#parts + 1] = read
+  parts[#parts + 1] = AHC.OpenStatus and AHC.OpenStatus() or nil
   parts[#parts + 1] = #shown.rows == 1 and "1 bargain" or ("%d bargains"):format(#shown.rows)
   return table.concat(parts, ", ")
 end
