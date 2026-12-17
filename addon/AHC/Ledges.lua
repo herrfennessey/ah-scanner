@@ -32,7 +32,7 @@ local function layers(ls)
 end
 
 -- AHC.FindLedge judges one item's live listings (see AHC.FindDeals) and returns a row like its rows,
--- with ledge = true and cost, or nil.
+-- with ledge = true, cost and gone (when it's too old to show), or nil.
 function AHC.FindLedge(data, house, id, ls, now)
   local lim, rule, cut = limits(data, house, id, now)
   if not lim or (ls.at and now - ls.at > FRESH) then return nil end
@@ -56,7 +56,8 @@ function AHC.FindLedge(data, house, id, ls, now)
       end
       if shelf >= units then
         best = {id = id, name = lim.nm, ledge = true, units = units, price = book[k].unit, limit = book[k].unit,
-          cost = cost, sell = at, sellHouse = house, play = "ledge", profit = profit}
+          cost = cost, sell = at, sellHouse = house, play = "ledge", profit = profit,
+          gone = ls.at and ls.at + FRESH + 1}
       end
     end
   end

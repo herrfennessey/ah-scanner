@@ -220,6 +220,36 @@ run(10)
 eq("no ledge data", #searched, 0)
 AHC_DATA.ledges = l
 
+-- A ledge leaves the list 15 minutes after it was read, with nothing else happening there.
+local function ledges()
+  local n = 0
+  for _, r in ipairs(AHC.LastDeals or {}) do n = n + (r.ledge and 1 or 0) end
+  return n
+end
+reset()
+books[1], books[2] = ledge, ledge
+scan({1})
+run(300)
+eq("ledge listed", ledges(), 1)
+fire("AUCTION_HOUSE_CLOSED")
+run(10)
+fire("AUCTION_HOUSE_SHOW")
+run(10)
+eq("ledge listed again after reopening", ledges(), 1)
+C_AuctionHouse.SendSearchQuery({itemID = 2}) -- a newer one
+run(10)
+eq("two ledges listed", ledges(), 2)
+run(600)
+eq("the older one has expired", ledges(), 1)
+run(330)
+eq("both have expired", ledges(), 0)
+local judged = 0
+local onDeals = AHC.OnDeals
+AHC.OnDeals = function(...) judged = judged + 1; return onDeals(...) end
+run(3600)
+eq("no ledge left, no more judging", judged, 0)
+AHC.OnDeals = onDeals
+
 if failures > 0 then
   out(failures .. " failed"); os.exit(1)
 end

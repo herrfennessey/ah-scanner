@@ -52,7 +52,27 @@ end
 -- Judge once after a burst of events (a browse arrives in many batches). The game hides Lua errors
 -- by default, so a failure is printed rather than lost.
 local pending = false
-local function judgeSoon()
+local expiry -- when the next judging for an expired ledge is due, nil without one
+local judgeSoon
+
+-- judgeAtExpiry judges again when the first listed ledge gets too old: nothing else may happen at the
+-- auction house until then.
+local function judgeAtExpiry(rows)
+  local due
+  for _, r in ipairs(rows) do
+    if r.gone and (not due or r.gone < due) then due = r.gone end
+  end
+  if due == expiry then return end
+  expiry = due
+  if not due then return end
+  C_Timer.After(math.max(due - time(), 1), function()
+    if expiry ~= due then return end
+    expiry = nil
+    judgeSoon()
+  end)
+end
+
+judgeSoon = function()
   if pending then return end
   pending = true
   C_Timer.After(0.2, function()
@@ -60,6 +80,7 @@ local function judgeSoon()
     local ok, err = pcall(function()
       prune(AHC.Visit, time())
       AHC.LastDeals = AHC.Judge(AHC_DATA, AHC.Visit.house, AHC.Visit, time())
+      judgeAtExpiry(AHC.LastDeals)
       AHC.OnDeals(AHC.LastDeals, AHC.VisitInfo())
     end)
     if not ok and print then print("AHC: " .. tostring(err)) end
@@ -174,6 +195,7 @@ frame:SetScript("OnEvent", function(_, event, arg)
   elseif event == "AUCTION_HOUSE_CLOSED" then
     override = nil
     batch = nil
+    expiry = nil
     AHC.LastDeals = nil
     newVisit(nil)
   elseif not C_AuctionHouse then
