@@ -48,3 +48,19 @@ func TestUndeliveredResetIsRetried(t *testing.T) {
 		t.Fatalf("got %d sends", len(*got))
 	}
 }
+
+// Items still quiet from an earlier alert must not use up the scan's alerts.
+func TestQuietItemsDontCountTowardTheResetLimit(t *testing.T) {
+	srv, got := fakeNtfy(t, http.StatusOK)
+	c := failingCollector(srv.URL)
+	now := time.Now()
+	r := []report.Reset{{Item: 1, Name: "A"}, {Item: 2, Name: "B"}, {Item: 3, Name: "C"}}
+	c.sendResets(context.Background(), r, now)
+	for i := int64(4); i <= 7; i++ {
+		r = append(r, report.Reset{Item: i, Name: "New"})
+	}
+	c.sendResets(context.Background(), r, now.Add(time.Hour))
+	if len(*got) != 2*resetMax {
+		t.Fatalf("got %d pushes, want %d: the first scan's, then as many new items", len(*got), 2*resetMax)
+	}
+}

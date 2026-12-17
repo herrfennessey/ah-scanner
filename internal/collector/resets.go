@@ -46,13 +46,15 @@ func (c *Collector) sendResets(ctx context.Context, rs []report.Reset, now time.
 	if c.resets == nil {
 		c.resets = map[int64]time.Time{}
 	}
-	for i, r := range rs {
-		if i == resetMax {
-			return
-		}
+	tried := 0 // failed sends count too: a dead endpoint costs a timeout each
+	for _, r := range rs {
 		if at, ok := c.resets[r.Item]; ok && now.Sub(at) < resetQuiet {
 			continue
 		}
+		if tried == resetMax {
+			return
+		}
+		tried++
 		err := c.push(ctx, Push{Title: "Buy out: " + r.Name, Priority: 4, Tags: []string{"moneybag"}, Page: fmt.Sprintf("#/item/%d", r.Item),
 			Body: fmt.Sprintf("Buy all %d at %s or less on Horde (%s), then relist at %s: about %s profit if they all sell.\n%d purchases at that price or more in the last 12 hours. Skip it if most of the cheap ones are gone.",
 				r.Units, report.Gold(r.BuyUpTo), report.Gold(r.Cost), report.Gold(r.SellAt), report.Gold(r.Profit), r.Bought12)})
