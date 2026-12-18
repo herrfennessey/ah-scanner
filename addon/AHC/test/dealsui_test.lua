@@ -132,6 +132,9 @@ if AHC.DealCells then
     sell = 3500, sellHouse = 113, play = "ledge", profit = 79500})
   eq("ledge quantity", c.qty, "all 100")
   eq("ledge resell", c.resell:match("on Horde, ledge$") ~= nil, true)
+  c = AHC.DealCells({id = 7, name = "Widget", ledge = true, units = 100, price = 2500, limit = 2500, cost = 250000,
+    sell = 3500, sellHouse = 113, play = "ledge", profit = 79500, hours = 5})
+  eq("ledge hours to sell out", c.resell:match("on Horde, ledge, ~5 h$") ~= nil, true)
 end
 
 if failures > 0 then

@@ -89,8 +89,8 @@ local printed = {}
 print = function(s) printed[#printed + 1] = s end
 
 AHC_DATA = {generated = 1000000, cut = {[113] = 0.05}, items = {}, minprofit = 10000, deals = {},
-  ledgerule = {house = 113, profit = 30000, cost = 3200000, roi = 0.2, gap = 1.1, band = 1.05}, ledges = {}}
-for id = 1, 5 do AHC_DATA.ledges[id] = {nm = "W" .. id, t = 3570, n = 1500, d = 30} end
+  ledgerule = {house = 113, profit = 30000, cost = 3200000, roi = 0.2, gap = 1.1, band = 1.05, clear = 12}, ledges = {}}
+for id = 1, 5 do AHC_DATA.ledges[id] = {nm = "W" .. id, t = 3570, n = 1500, d = 30, v = {3570, 1500}} end
 for _, f in ipairs({"Deals", "Ledges", "Scan", "Open"}) do dofile(dir .. "/" .. f .. ".lua") end
 
 local function level(p, q, mine) return {unitPrice = p, quantity = q, owners = {mine and "player" or "X"}} end

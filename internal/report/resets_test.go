@@ -28,7 +28,8 @@ func TestResetBuysTheDumpAndMatchesTheShelf(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	// 100 x 35s less 5%, the 25g they cost and a 24-hour deposit (3x the 8-hour one).
-	if x := r[0]; x.Units != 100 || x.BuyUpTo != 2500 || x.Cost != 250000 || x.SellAt != 3500 || x.Profit != 332500-250000-3000 || x.Bought12 != 40 {
+	if x := r[0]; x.Units != 100 || x.BuyUpTo != 2500 || x.Cost != 250000 || x.SellAt != 3500 || x.Profit != 332500-250000-3000 || x.Bought12 != 40 ||
+		x.Paid12 != 900 || x.Hours != 2 {
 		t.Fatalf("%+v", x)
 	}
 }
@@ -49,7 +50,8 @@ func TestResetGates(t *testing.T) {
 		"under 10 bought at the shelf in 12 h": func(s *FlipStat) { s.Sold12 = sold([3]int64{3500, 900, 9}) },
 		"a quiet market":                       func(s *FlipStat) { s.Sales24 = 49 },
 		"a shelf thinner than the dump":        func(s *FlipStat) { s.Book[1].Q = 99 },
-		"more than a day of buyers":            func(s *FlipStat) { s.Sold48 = sold([3]int64{3500, 198, 60}) },
+		"won't sell out in 12 h":               func(s *FlipStat) { s.Sold12 = sold([3]int64{3500, 99, 40}) },
+		"buyers took it cheaper":               func(s *FlipStat) { s.Sold12 = sold([3]int64{3500, 50, 20}, [3]int64{2500, 5000, 100}) },
 		"under 20% return":                     func(s *FlipStat) { s.Book[0].P = 2800 },
 		"under 3g":                             func(s *FlipStat) { s.Book[0].Q = 30 },
 	} {
@@ -94,5 +96,23 @@ func TestFindResetsReadsTheUsualPrice(t *testing.T) {
 	}
 	if r, err := FindResets(ctx, st, in, horde, now, ResetOptions{}); err != nil || len(r) != 0 {
 		t.Fatalf("gear: %v %+v", err, r)
+	}
+}
+
+// Gold alone doesn't decide: what matters is whether it sells out in 12 hours, up to 100g.
+func TestResetSellsOutInHalfADay(t *testing.T) {
+	it := plateau() // 900 bought at 35s or more in 12 hours
+	it.Houses["horde"].Sold12 = sold([3]int64{3500, 100, 40})
+	if r := PlanResets([]FlipItem{it}, horde, at35, ResetOptions{}); len(r) != 1 || r[0].Hours != 12 {
+		t.Fatalf("100 units, 100 bought in 12 hours: %+v", r)
+	}
+	it = plateau()
+	it.Houses["horde"].Book = []FlipLevel{{2500, 300}, {3500, 600}, {9000, 5000}} // 75g
+	if r := PlanResets([]FlipItem{it}, horde, at35, ResetOptions{}); len(r) != 1 || r[0].Hours != 4 {
+		t.Fatalf("75g selling out in 4 hours: %+v", r)
+	}
+	it.Houses["horde"].Book = []FlipLevel{{2500, 480}, {3500, 600}, {9000, 5000}} // 120g
+	if r := PlanResets([]FlipItem{it}, horde, at35, ResetOptions{}); len(r) != 0 {
+		t.Fatalf("over 100g: %+v", r)
 	}
 }

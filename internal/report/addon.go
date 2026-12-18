@@ -411,11 +411,18 @@ func (d *AddonData) Lua() []byte {
 	}
 	b.WriteString("},\n")
 	if d.LedgeHouse != 0 {
-		fmt.Fprintf(&b, "ledgerule={house=%d,profit=%d,cost=%d,roi=%g,gap=%g,band=%g},\nledges={\n",
-			d.LedgeHouse, resetMinProfit, resetMaxCost, resetMinROI, resetMinGap, resetShelfBand)
+		fmt.Fprintf(&b, "ledgerule={house=%d,profit=%d,cost=%d,roi=%g,gap=%g,band=%g,clear=%d},\nledges={\n",
+			d.LedgeHouse, resetMinProfit, resetMaxCost, resetMinROI, resetMinGap, resetShelfBand, resetClearH)
 		for _, id := range slices.Sorted(maps.Keys(d.Ledges)) {
 			l := d.Ledges[id]
-			fmt.Fprintf(&b, "[%d]={nm=%s,t=%d,n=%d,d=%s},\n", id, luaQuote(l.Name), l.MaxShelf, l.MaxUnits, strconv.FormatFloat(l.Deposit, 'f', -1, 64))
+			fmt.Fprintf(&b, "[%d]={nm=%s,t=%d,n=%d,d=%s,v={", id, luaQuote(l.Name), l.MaxShelf, l.MaxUnits, strconv.FormatFloat(l.Deposit, 'f', -1, 64))
+			for i, p := range l.Paid {
+				if i > 0 {
+					b.WriteByte(',')
+				}
+				fmt.Fprintf(&b, "%d,%d", p.Upto, p.Units)
+			}
+			b.WriteString("}},\n")
 		}
 		b.WriteString("},\n")
 	}
