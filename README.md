@@ -390,15 +390,21 @@ them. It needs all of these, right after a scan:
 - the relist price is at most 2% over the item's usual one (the median of its lowest price in the
   last 3 days) and at least 10% over the dearest unit bought;
 - 50 purchases in the last 24 hours, and 10 at the relist price or more in the last 12;
-- at least as many units listed within 5% above the relist price as were dumped, and no more dumped
-  than a day's sales;
-- 20% return and `alert.reset_min_gold` (3g) profit if all sell, for at most 320g.
+- at least as many units listed within 5% above the relist price as were dumped;
+- they sell out within 12 hours at the pace buyers took units at the relist price or more in the last
+  12 (the alert says how many hours). That, not the gold, says how much to put in: 3 items at 20g
+  sell out quickly, 50g of boar meat doesn't;
+- 20% return and `alert.reset_min_gold` (3g) profit if all sell, for at most 100g, so no one
+  commodity takes a big share of your gold.
 
 An item alerts at most once in 12 hours, and a scan sends at most 3. These aren't on the Flips page:
 most dumps are gone by the next hourly scan, and while one is up its price is all that buyers pay, so the
 planner sees a cheaper market instead. On Nov 22 - Dec 14 the rule found 16 in 519 scans, 14 of them
 profitable, 3.8g each on 17g if bought at once and if 35% of the dump's own buyers would have paid the
 relist price (3.0g if none would). That's few, and the 10 purchases were picked on the same weeks.
+The 12-hour rule replaced "no more dumped than a day's sales at any price": on the same weeks it
+dropped one of the 16, a loser, and kept the others. None of them cost over 50g, so the 100g limit is
+untested.
 
 ## In-game addon (`addon/AHC`)
 
@@ -459,7 +465,8 @@ Nothing is bought for you.
   Buy every one and relist at the shelf's price; the newest listing at a price sells first. It's the
   [price reset](#price-resets) rule on the live order book, so it catches dumps that are gone before
   the next hourly scan. The NUC sends each busy item's dearest shelf (at most 2% over its usual price,
-  with 10 purchases at it or more in the last 12 hours), a day's sales and the deposit. A ledge leaves
+  with 10 purchases at it or more in the last 12 hours), how many units buyers took at each shelf price
+  or more in the last 12 hours, and the deposit. The tab shows the hours to sell out. A ledge leaves
   the list 15 minutes after it was read, and none is shown with your own listing among the cheap ones.
 - **Ledge log.** Each of these scans is saved in `AHC_LOG` (`SavedVariables/AHC.lua`, written at
   logout or `/reload`, the last 1000): items opened, seconds taken and the ledges found.

@@ -56,8 +56,8 @@ func (c *Collector) sendResets(ctx context.Context, rs []report.Reset, now time.
 		}
 		tried++
 		err := c.push(ctx, Push{Title: "Buy out: " + r.Name, Priority: 4, Tags: []string{"moneybag"}, Page: fmt.Sprintf("#/item/%d", r.Item),
-			Body: fmt.Sprintf("Buy all %d at %s or less on Horde (%s), then relist at %s: about %s profit if they all sell.\n%d purchases at that price or more in the last 12 hours. Skip it if most of the cheap ones are gone.",
-				r.Units, report.Gold(r.BuyUpTo), report.Gold(r.Cost), report.Gold(r.SellAt), report.Gold(r.Profit), r.Bought12)})
+			Body: fmt.Sprintf("Buy all %d at %s or less on Horde (%s), then relist at %s: about %s profit if they all sell.\nBuyers took %d at that price or more in the last 12 hours (%d purchases): about %d hours to sell them all at that pace. Skip it if most of the cheap ones are gone.",
+				r.Units, report.Gold(r.BuyUpTo), report.Gold(r.Cost), report.Gold(r.SellAt), report.Gold(r.Profit), r.Paid12, r.Bought12, r.Hours)})
 		if err != nil {
 			c.Log.Warn("reset alert not delivered, will retry after the next scan", "item", r.Name, "err", err)
 			continue

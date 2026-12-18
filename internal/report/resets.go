@@ -22,6 +22,8 @@ type Reset struct {
 	SellAt   int64 // the shelf: the newest listing at a price sells first
 	Profit   int64 // if all sell, after the cut and a lost 24-hour deposit
 	Bought12 int64 // separate purchases at the shelf price or more in the last 12 hours
+	Paid12   int64 // units in them
+	Hours    int64 // to sell them all at the pace buyers paid the shelf price or more in the last 12 hours
 }
 
 // ResetOptions: zero fields take the defaults below.
@@ -32,10 +34,13 @@ type ResetOptions struct {
 
 // From replays on Horde commodities, Nov 22 - Dec 14. Back to the usual price after a dump, 16 of 20
 // made gold; up to any higher shelf, a third did, at 13g lost each. The 10 purchases were picked
-// after seeing the results (14 of 16 made gold).
+// after seeing the results (14 of 16 made gold). Selling out in 12 hours at the pace of the shelf's
+// buyers, not a day's sales at any price, dropped one of those 16, a loser, and kept the rest (Dec 18;
+// none of them cost over 50g, so the 100g limit is untested).
 const (
 	resetMinProfit = 30000   // 3g: rarer and bigger, not many small ones
-	resetMaxCost   = 3200000 // 320g, the most a replayed one cost
+	resetMaxCost   = 1000000 // 100g: no big bet on one commodity, however fast it sells
+	resetClearH    = 12      // most hours to sell them all, at the pace of the last 12 hours' buyers at the shelf price or more
 	resetMinROI    = 0.20
 	resetMinGap    = 1.10 // the shelf over the dearest unit bought
 	resetSales24   = 50
@@ -62,17 +67,13 @@ func PlanResets(items []FlipItem, h FlipHouse, usual func(Key) int64, o ResetOpt
 			continue
 		}
 		dep := resetDeposit(it, h)
-		var all int64
-		for _, l := range s.Sold48 {
-			all += l.Q
-		}
 		price := int64(-1) // looked up once, and only for items with a layer worth it
 		var best Reset
 		var units, cost int64
 		for k := 0; k+1 < len(s.Book); k++ {
 			units += s.Book[k].Q
 			cost += s.Book[k].P * s.Book[k].Q
-			if cost > o.MaxCost || units > all/2 {
+			if cost > o.MaxCost {
 				break
 			}
 			at := s.Book[k+1].P
@@ -87,8 +88,8 @@ func PlanResets(items []FlipItem, h FlipHouse, usual func(Key) int64, o ResetOpt
 					shelf += l.Q
 				}
 			}
-			_, bought := atOrAbove(s.Sold12, at)
-			if shelf < units || bought < resetBought12 {
+			paid, bought := atOrAbove(s.Sold12, at)
+			if shelf < units || bought < resetBought12 || units*12 > paid*resetClearH {
 				continue
 			}
 			if price < 0 {
@@ -97,7 +98,8 @@ func PlanResets(items []FlipItem, h FlipHouse, usual func(Key) int64, o ResetOpt
 			if float64(at) > resetUsual*float64(price) {
 				continue
 			}
-			best = Reset{Item: it.Item, Name: it.Name, Units: units, BuyUpTo: s.Book[k].P, Cost: cost, SellAt: at, Profit: profit, Bought12: bought}
+			best = Reset{Item: it.Item, Name: it.Name, Units: units, BuyUpTo: s.Book[k].P, Cost: cost, SellAt: at, Profit: profit, Bought12: bought,
+				Paid12: paid, Hours: (units*12 + paid - 1) / paid}
 		}
 		if best.Units > 0 {
 			out = append(out, best)

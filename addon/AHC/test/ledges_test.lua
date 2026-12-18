@@ -14,8 +14,8 @@ end
 local now = 1000 * 3600
 local function data()
   return {generated = now, cut = {[113] = 0.05}, minprofit = 10000, deals = {},
-    ledgerule = {house = 113, profit = 30000, cost = 3200000, roi = 0.2, gap = 1.1, band = 1.05},
-    ledges = {[7] = {nm = "Widget", t = 3570, n = 1500, d = 30}}}
+    ledgerule = {house = 113, profit = 30000, cost = 3200000, roi = 0.2, gap = 1.1, band = 1.05, clear = 12},
+    ledges = {[7] = {nm = "Widget", t = 3570, n = 1500, d = 30, v = {3570, 1500}}}}
 end
 -- The same book as plateau() in internal/report/resets_test.go, which must give the same answer.
 local function book() return {{unit = 2500, count = 60}, {unit = 9000, count = 5000}, {unit = 3500, count = 600}, {unit = 2500, count = 40}} end
@@ -46,7 +46,16 @@ gone("no shelf", {{unit = 2500, count = 100}})
 local d = data(); d.ledges[7].t = 3499
 gone("a shelf over the usual price", nil, d)
 d = data(); d.ledges[7].n = 99
-gone("more than a day of buyers", nil, d)
+gone("more than buyers took at any price", nil, d)
+d = data(); d.ledges[7].v = {3570, 99}
+gone("won't sell out in 12 hours", nil, d)
+d = data(); d.ledges[7].v = {3570, 50, 3000, 5000}
+gone("buyers took it cheaper", nil, d)
+d = data(); d.ledges[7].v = {3570, 100}
+eq("sells out in 12 hours", (find(nil, d) or {}).hours, 12)
+eq("hours to sell out", r.hours, 1)
+d = data(); d.ledges[7].v = nil
+gone("data from before the pace was sent", nil, d)
 d = data(); d.ledgerule.cost = 249999
 gone("over the most to spend", nil, d)
 d = data(); d.ledges = nil
@@ -95,7 +104,7 @@ eq("random ledges found", found > 100, true)
 
 -- What to open: possible ledges and deal leads in turn, opened items left out.
 d = data()
-d.ledges[8] = {nm = "Big", t = 100000, n = 1500, d = 0}
+d.ledges[8] = {nm = "Big", t = 100000, n = 1500, d = 0, v = {100000, 1500}}
 d.deals[9] = {nm = "Deal", b = {[113] = {u = 1000, n = 100, s = 1500, h = 116, e = 1400, p = "hold"}}}
 local visit = {exact = {[7] = {}}, browse = {[7] = {min = 2500, qty = 5700}, [8] = {min = 50000, qty = 500}, [9] = {min = 500, qty = 100},
   [10] = {min = 1, qty = 9}}}

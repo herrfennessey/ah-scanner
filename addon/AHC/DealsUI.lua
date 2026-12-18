@@ -151,6 +151,7 @@ function AHC.DealCells(r)
   local play = (r.play or ""):gsub("_", " ")
   local resell = ("%s on %s"):format(AHC.Coins(r.sell), HOUSES[r.sellHouse] or tostring(r.sellHouse))
   if play ~= "" then resell = resell .. ", " .. play end
+  if r.ledge and r.hours then resell = resell .. (", ~%d h"):format(r.hours) end
   return {
     item = r.name or ("#" .. tostring(r.id)),
     qty = r.lead and "open item" or r.ledge and ("all %d"):format(r.units) or tostring(r.units),

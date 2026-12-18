@@ -13,6 +13,17 @@ local function limits(data, house, id, now)
   return data.ledges[id], data.ledgerule, data.cut and data.cut[house] or 0
 end
 
+-- paid is how many units buyers took lately at a shelf price or more (see AddonLedge.Paid in
+-- internal/report/ledges.go): v = {upto1, units1, upto2, units2, ...}, dearest first.
+local function paid(v, shelf)
+  local units = 0
+  for i = 1, #v - 1, 2 do
+    if shelf > v[i] then break end
+    units = v[i + 1]
+  end
+  return units
+end
+
 -- layers adds listings up per price, cheapest first: {{unit, count, own}, ...}.
 local function layers(ls)
   local by, out = {}, {}
@@ -35,7 +46,7 @@ end
 -- with ledge = true, cost and gone (when it's too old to show), or nil.
 function AHC.FindLedge(data, house, id, ls, now)
   local lim, rule, cut = limits(data, house, id, now)
-  if not lim or (ls.at and now - ls.at > FRESH) then return nil end
+  if not lim or not lim.v or not rule.clear or (ls.at and now - ls.at > FRESH) then return nil end
   local book = layers(ls)
   local units, cost, best = 0, 0, nil
   for k = 1, #book - 1 do
@@ -43,7 +54,8 @@ function AHC.FindLedge(data, house, id, ls, now)
     if book[k].own then break end
     units = units + book[k].count
     cost = cost + book[k].unit * book[k].count
-    if cost > rule.cost or units > lim.n then break end
+    -- More than buyers took lately at any price can't sell out in time.
+    if cost > rule.cost or units * 12 > lim.n * rule.clear then break end
     local at = book[k + 1].unit
     if at > lim.t then break end
     local profit = math.floor(units * (at * (1 - cut) - lim.d) + 0.5) - cost
@@ -54,8 +66,11 @@ function AHC.FindLedge(data, house, id, ls, now)
         if book[j].unit > rule.band * at then break end
         shelf = shelf + book[j].count
       end
-      if shelf >= units then
+      -- All of it sells out in rule.clear hours at the pace buyers paid the shelf price or more.
+      local took = paid(lim.v, at)
+      if shelf >= units and units * 12 <= took * rule.clear then
         best = {id = id, name = lim.nm, ledge = true, units = units, price = book[k].unit, limit = book[k].unit,
+          hours = math.ceil(units * 12 / took),
           cost = cost, sell = at, sellHouse = house, play = "ledge", profit = profit,
           gone = ls.at and ls.at + FRESH + 1}
       end
@@ -71,7 +86,8 @@ function AHC.LedgeBound(data, house, id, min, qty, now)
   if not lim or (min or 0) <= 0 then return nil end
   local net = lim.t * (1 - cut) - lim.d
   if net < (1 + rule.roi) * min or lim.t < rule.gap * min then return nil end
-  local units = math.floor(math.min(lim.n, (qty or 0) / 2, rule.cost / min))
+  if not lim.v or not rule.clear then return nil end
+  local units = math.floor(math.min(lim.n * rule.clear / 12, (qty or 0) / 2, rule.cost / min))
   local bound = units * (net - min)
   return bound >= rule.profit and bound or nil
 end
