@@ -392,7 +392,8 @@ them. It needs all of these, right after a scan:
 - 50 purchases in the last 24 hours, and 10 at the relist price or more in the last 12;
 - at least as many units listed within 5% above the relist price as were dumped, and no more dumped
   than a day's sales;
-- 20% return and `alert.reset_min_gold` (3g) profit if all sell, for at most 320g.
+- 20% return and `alert.reset_min_gold` (3g) profit if all sell, for at most 50g: a dump that costs
+  more to buy up is left alone, so no one commodity takes a big share of your gold.
 
 An item alerts at most once in 12 hours, and a scan sends at most 3. These aren't on the Flips page:
 most dumps are gone by the next hourly scan, and while one is up its price is all that buyers pay, so the

@@ -96,3 +96,14 @@ func TestFindResetsReadsTheUsualPrice(t *testing.T) {
 		t.Fatalf("gear: %v %+v", err, r)
 	}
 }
+
+func TestResetCostsAtMost50gByDefault(t *testing.T) {
+	it := plateau()
+	it.Houses["horde"].Book = []FlipLevel{{2500, 300}, {3500, 600}, {9000, 5000}} // 75g to buy up
+	if r := PlanResets([]FlipItem{it}, horde, at35, ResetOptions{}); len(r) != 0 {
+		t.Fatalf("a 75g dump: %+v", r)
+	}
+	if r := PlanResets([]FlipItem{it}, horde, at35, ResetOptions{MaxCost: 750000}); len(r) != 1 {
+		t.Fatalf("allowed 75g: %+v", r)
+	}
+}

@@ -34,8 +34,8 @@ type ResetOptions struct {
 // made gold; up to any higher shelf, a third did, at 13g lost each. The 10 purchases were picked
 // after seeing the results (14 of 16 made gold).
 const (
-	resetMinProfit = 30000   // 3g: rarer and bigger, not many small ones
-	resetMaxCost   = 3200000 // 320g, the most a replayed one cost
+	resetMinProfit = 30000  // 3g: rarer and bigger, not many small ones
+	resetMaxCost   = 500000 // 50g: no big bet on one commodity (the replays went up to 320g)
 	resetMinROI    = 0.20
 	resetMinGap    = 1.10 // the shelf over the dearest unit bought
 	resetSales24   = 50

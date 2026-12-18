@@ -88,7 +88,7 @@ func TestLedgeLimits(t *testing.T) {
 
 func TestAddonLuaLedges(t *testing.T) {
 	d := &AddonData{LedgeHouse: 113, Ledges: map[int64]AddonLedge{7: {Name: "Widget", MaxShelf: 3570, MaxUnits: 1500, Deposit: 30.5}}}
-	want := "ledgerule={house=113,profit=30000,cost=3200000,roi=0.2,gap=1.1,band=1.05},\nledges={\n[7]={nm=\"Widget\",t=3570,n=1500,d=30.5},\n},\n}\n"
+	want := "ledgerule={house=113,profit=30000,cost=500000,roi=0.2,gap=1.1,band=1.05},\nledges={\n[7]={nm=\"Widget\",t=3570,n=1500,d=30.5},\n},\n}\n"
 	if lua := string(d.Lua()); !strings.HasSuffix(lua, want) {
 		t.Errorf("Lua\n%s\nwant suffix\n%s", lua, want)
 	}
