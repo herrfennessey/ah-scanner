@@ -66,7 +66,7 @@ type Supply struct {
 	CoinPouch map[string]int64 `yaml:"coin_pouch"`
 }
 
-// Craft sizes the batches the Professions page's "craft now" signal prices: every material for
+// Craft sizes the batches the Professions page compares with their past cost: every material for
 // this many crafts, bought at one moment.
 type Craft struct {
 	Batch             int64            `yaml:"batch"`               // crafts per batch (default 10)

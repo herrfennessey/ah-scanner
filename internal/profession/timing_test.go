@@ -159,54 +159,26 @@ func TestBatchCostZeroQuantity(t *testing.T) {
 	}
 }
 
-func timedRow(list int64) []Row {
-	return []Row{{Recipe: Recipe{Item: 900, Per: 1}, Houses: []HouseRow{{House: 113, State: "priced", HasProfit: true, List: list, Profit: 1}}}}
-}
-
-func TestApplyTimingNoProfit(t *testing.T) {
-	// cheap now, but 100 × 0.95 − 990/10 = −4 per craft, under a 50 target
-	rows := timedRow(100)
-	ApplyTiming(rows, map[int64]Timing{900: {State: "craft", Crafts: 10, Cost: 990, Median: 1000}}, Opts{Houses: []HouseInfo{horde}, Target: 50})
-	if g := rows[0].Timing; g == nil || g.State != "noprofit" {
-		t.Fatalf("got %+v", g)
+func TestApplyTiming(t *testing.T) {
+	rows := []Row{{Recipe: Recipe{Item: 900}}, {Recipe: Recipe{Item: 901}}}
+	ApplyTiming(rows, map[int64]Timing{900: {State: "craft", Crafts: 10, Cost: 990, Median: 1000}})
+	if g := rows[0].Timing; g == nil || g.State != "craft" || g.Cost != 990 {
+		t.Errorf("got %+v", g)
 	}
-	// 1000 × 0.95 − 99 = 851 ≥ 50
-	rows = timedRow(1000)
-	ApplyTiming(rows, map[int64]Timing{900: {State: "craft", Crafts: 10, Cost: 990, Median: 1000}}, Opts{Houses: []HouseInfo{horde}, Target: 50})
-	if g := rows[0].Timing; g == nil || g.State != "craft" {
-		t.Fatalf("got %+v", g)
+	if rows[1].Timing != nil {
+		t.Error("a recipe without timing got one")
 	}
 }
 
-func TestApplyTimingNoPriceIsNoProfit(t *testing.T) {
-	rows := []Row{{Recipe: Recipe{Item: 900, Per: 1}, Houses: []HouseRow{{House: 113, State: "thin"}}}}
-	ApplyTiming(rows, map[int64]Timing{900: {State: "craft", Crafts: 10, Cost: 990, Median: 1000}}, Opts{Houses: []HouseInfo{horde}, Target: 50})
-	if g := rows[0].Timing; g == nil || g.State != "noprofit" {
-		t.Fatalf("no buyers' price to judge profit by: got %+v", g)
+// Two recipes for one product: the tooltip speaks for the better one.
+func TestSignalsBestRecipe(t *testing.T) {
+	r := func(verdict string, profit, recover int64) Row {
+		return Row{Recipe: Recipe{Item: 900}, Verdict: verdict, Houses: []HouseRow{{House: 113, Profit: profit, RecoverProfit: recover}}}
 	}
-}
-
-func TestApplyTimingKeepsWait(t *testing.T) {
-	rows := timedRow(100)
-	ApplyTiming(rows, map[int64]Timing{900: {State: "wait", Crafts: 10, Cost: 1200, Median: 1000}}, Opts{Houses: []HouseInfo{horde}, Target: 50})
-	if g := rows[0].Timing; g == nil || g.State != "wait" {
-		t.Fatalf("got %+v", g)
-	}
-	other := []Row{{Recipe: Recipe{Item: 901, Per: 1}}}
-	ApplyTiming(other, map[int64]Timing{900: {State: "wait"}}, Opts{})
-	if other[0].Timing != nil {
-		t.Fatal("a recipe without timing got one")
-	}
-}
-
-// A direct material that isn't listed (the Rugged Armor Kit inside a Mystic one) makes the row's
-// own cost unknown, but the batch cost crafted it: profit is judged on the buyers' price.
-func TestApplyTimingIgnoresUnlistedDirectMaterial(t *testing.T) {
-	rows := []Row{{Recipe: Recipe{Item: 900, Per: 1}, CostOK: false,
-		Houses: []HouseRow{{House: 113, State: "priced", List: 1000}}}}
-	ApplyTiming(rows, map[int64]Timing{900: {State: "craft", Crafts: 10, Cost: 990, Median: 1000}}, Opts{Houses: []HouseInfo{horde}, Target: 50})
-	if g := rows[0].Timing; g == nil || g.State != "craft" {
-		t.Fatalf("got %+v", g)
+	out := map[int64]Signal{}
+	addSignals(out, []Row{r("hold", 5, 90), r("craft", 50, 95), r("no", -10, 0), {Recipe: Recipe{Item: 901}, Houses: []HouseRow{{}}}}, 77)
+	if len(out) != 1 || out[900] != (Signal{Verdict: "craft", Profit: 50, Recover: 95, At: 77}) {
+		t.Errorf("got %+v", out)
 	}
 }
 

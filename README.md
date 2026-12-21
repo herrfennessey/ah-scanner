@@ -191,32 +191,34 @@ off-hand weapons had no samples and show a range (≈).
 - Coin pouch amounts and customers come from community guides (sources in
   `internal/supply/data.go`); override the pouch in `config.yaml` under `supply.coin_pouch`.
 
-**Professions** prices every recipe of a profession (Leatherworking and Cooking) to pick what to craft:
+**Professions** says what to craft now, for Leatherworking and Cooking: buy the materials at today's
+prices, craft, and list on Horde.
 
-- **Cost** of one craft: each material bought through the Horde listings now, on every house.
-  Vendor-only materials (Cooking's spices and Refreshing Spring Water, thread, salt) are costed
-  only when someone lists them, so those recipes may show no cost or a stray AH price.
-- **Paid**: the median of what buyers paid for the product (24 h with 3+ purchases, else 7
-  days), with **profit** after the cut and **ROI**. Profit and **sold per day** (the tracker's
-  low bound) are separate, sortable columns: a thin margin that sells hundreds a day can beat a
-  fat one nobody buys. Blackwater's profit and volume sit alongside.
-- A row expands to its materials, break-even, the price for a target profit (default 50s) with
-  how many sold at or above it, and the profit left after one post that doesn't sell (the
-  deposit is lost; 5× on Blackwater).
-- **Craft** says whether now is a cheap moment to buy a batch's materials. A batch is every
-  material for 10 crafts (`craft.batch`; per profession with `craft.batch_by_profession`, 20 for
-  cooking in the shipped config), bought
-  through the Horde listings at one moment. Materials you can craft count at the cheaper of buying
-  or crafting them then. **Craft now** when that costs no more than the batch's median over the past
-  3 days and still clears the target profit per craft; otherwise **Wait**, **No profit**, **Short**
-  (not enough listed now) or **New** (under a day of history). No material is ever timed alone.
-  The collector prices every recipe's batch after each scan into `craft_history` (4 days; the first
-  run backfills from the auction history). In a replay (`research/crafttime.py`, Nov 21 – Dec 3)
-  this saved a median 4.7% per batch against buying at once.
-- **Hide** takes a recipe off the list, e.g. one whose pattern you don't have. "Show n hidden" brings
-  them back at the bottom, whatever the sort, to unhide. Remembered per browser, not on the server.
-- Crafts with random suffixes (Wild Leather), BoP output and too few purchases show their state,
-  never a made-up profit.
+- **Materials**: one craft's, bought through the Horde listings now. A material nobody lists is
+  crafted instead when the profession can. Vendor-only materials (Cooking's spices and Refreshing
+  Spring Water, thread, salt) are costed only when someone lists them, so those recipes may show no
+  cost or a stray AH price.
+- **List at**: the same price as the addon's tooltip (see [In-game addon](#in-game-addon-addonahc)):
+  the cheapest listing, at most 10% over what buyers usually pay, or what they usually pay when none
+  is listed. **Profit now** is at that price, after the cut.
+- **If it recovers**: the profit at what buyers usually pay, for a product listed over 10% under it.
+- **Verdict**: **Craft** when profit now makes your minimum (1g a craft; 5s for Cooking, 1g a batch of
+  20; saved per profession). **Only if you hold** when only the recovered price does. Otherwise **Not
+  now**, or **Too few sales** under 3 purchases in 14 days, both hidden until you tick *Show all*.
+- **Holding is a gamble.** In a replay of 281 products (Nov 25 – Dec 16), someone paid close to the
+  usual price within a day of such a dip in 36% of Leatherworking's cases and 46% of Cooking's.
+  Within 5 hours the cheapest listing was back near it in 19% and 16%: the current cheapest price was
+  the best guess for 5 hours later. The odds on the page are these fixed numbers, and count anyone's
+  sale, not whether yours would sell.
+- A row expands to its materials, what buyers usually pay, break-even, the profit left after one post
+  that doesn't sell (the deposit is lost; 5× on Blackwater), volume, skill levels and Blackwater's
+  numbers, which never affect the verdict: crafts hardly ever sell there.
+- It also shows a batch's materials against their median cost over the past 3 days (`craft.batch`, 10
+  crafts; `craft.batch_by_profession`, 20 for Cooking), all bought at one moment. That says whether
+  materials are cheap, not whether crafting pays. The collector prices every batch after each scan
+  into `craft_history` (4 days; the first run backfills from the auction history).
+- Crafts with random suffixes (Wild Leather), BoP output and no purchases in 14 days show their
+  state, never a made-up profit.
 - **Skill**: learn, yellow, green and grey levels; "my skill" colours rows like the trainer
   window and hides recipes you can't learn yet. Grey ones stay: the page is for profit, not skill-ups. Recipes and thresholds come from the WoW Forever client tables
   (wago.tools) checked against the Blizzard API; learn skill and source from the Warcraft Wiki's
@@ -438,12 +440,10 @@ Professions page knows how to craft: crafts hardly ever sell there).
   says `AHC: Vendor it for 2g50s (list price only 50s44c)` instead. The prices are the last sync's,
   not live.
 - **Only on items you hold**, and no line when the file is more than 6 hours old.
-- **When to craft.** A product with a craft signal (Professions page, **Craft**) gets a second line
-  on any of its tooltips, in your bags or not, e.g. in the profession window:
-  `AHC: Craft now (12% under 3-day median)`, `AHC: Wait to craft (8% over 3-day median)` or
-  `AHC: Cheap to craft, no profit`. It judges buying every material for a batch at once, and
-  "craft now" must clear the page's default 50s profit per craft. Once
-  crafted, the Sell / Hold line says when to post.
+- **What to craft.** A product worth crafting gets a second line on any of its tooltips, in your bags
+  or not, e.g. in the profession window: `AHC: Craft now, +3g67s a craft`,
+  or `AHC: +7s a craft now, +1g04s if the price recovers`. It's the Professions page's verdict at its default
+  minimum profit; no line means it isn't worth it now, or there's nothing to judge it by.
 - **Holding past cost** (the list price after the cut and deposit is under what you paid) shows the
   window's end: only new prices at the next sync can change that answer.
 

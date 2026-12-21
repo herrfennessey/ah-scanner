@@ -101,24 +101,28 @@ func craftSignature(cfg config.Craft) string {
 // refresh must not leave "craft now" standing on old prices inside a freshly stamped file.
 const craftFresh = 6 * 3600
 
-// AddonCrafts converts the craft signal for the addon file, leaving out signals judged more than
-// craftFresh before now.
-func AddonCrafts(t map[int64]profession.Timing, now time.Time) map[int64]report.AddonCraft {
+// AddonCrafts converts the verdicts worth a tooltip line (craft, hold) for the addon file, leaving
+// out those judged more than craftFresh before now.
+func AddonCrafts(t map[int64]profession.Signal, now time.Time) map[int64]report.AddonCraft {
 	out := make(map[int64]report.AddonCraft, len(t))
 	for id, g := range t {
 		if g.At < now.Unix()-craftFresh {
 			continue
 		}
-		out[id] = report.AddonCraft{State: g.State, Pct: g.Pct, Crafts: g.Crafts}
+		switch g.Verdict {
+		case profession.VerdictCraft:
+			out[id] = report.AddonCraft{State: "now", Profit: g.Profit}
+		case profession.VerdictHold:
+			out[id] = report.AddonCraft{State: "hold", Profit: g.Profit, Recover: g.Recover}
+		}
 	}
 	return out
 }
 
-// QualifyCrafts applies the Professions page's profit check to the craft signal, so the addon
-// never says "craft now" for a recipe the page marks "no profit". houses: as FlipHouses; mats:
-// the materials house.
-func QualifyCrafts(ctx context.Context, st *store.Store, houses []report.FlipHouse, depositRate float64, mats int64, now time.Time, t map[int64]profession.Timing) (map[int64]profession.Timing, error) {
-	return profession.Qualify(ctx, st.DB, mats, CraftHouses(houses, mats), now, depositRate, t)
+// CraftSignals judges every craftable product as the Professions page does, so the tooltip and the
+// page agree. houses: as FlipHouses; mats: the materials house.
+func CraftSignals(ctx context.Context, st *store.Store, houses []report.FlipHouse, depositRate float64, mats int64, now time.Time) (map[int64]profession.Signal, error) {
+	return profession.Signals(ctx, st.DB, mats, CraftHouses(houses, mats), now, depositRate)
 }
 
 // CraftHouses lists the houses a craft is priced on, as the Professions page does: the materials

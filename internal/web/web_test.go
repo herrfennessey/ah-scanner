@@ -380,7 +380,15 @@ func TestProfessionsAPI(t *testing.T) {
 		}
 		return resp.StatusCode
 	}
-	// 30 hours of Rugged Armor Kit batch costs at 2500, then 2000 now: cheap, but no buyers' price.
+	for kind, ago := range map[string]time.Duration{"commodity": time.Second, "gear": 5 * time.Hour} {
+		if _, err := st.DB.Exec(`DELETE FROM snapshot WHERE house_id=113 AND kind=?`, kind); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.DB.Exec(`INSERT INTO snapshot (house_id, kind, fetched_at, body_sha256) VALUES (113,?,?,?)`, kind, time.Now().Add(-ago).Unix(), "stale-"+kind); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 30 hours of Rugged Armor Kit batch costs at 2500, then 2000 now: cheap materials.
 	pts := map[int64][]byte{}
 	base := time.Now().Add(-31 * time.Hour).Unix()
 	for i := 0; i < 30; i++ {
@@ -392,13 +400,15 @@ func TestProfessionsAPI(t *testing.T) {
 	}
 	var list []professionInfo
 	// Leatherworking first: the page picks it by default.
-	if c := get("/api/professions", &list); c != 200 || len(list) != 2 || list[0].Key != "leatherworking" || list[0].Recipes < 500 ||
-		list[1].Key != "cooking" || list[1].Recipes < 50 {
+	if c := get("/api/professions", &list); c != 200 || len(list) != 2 || list[0].Key != "leatherworking" || list[0].Recipes < 500 || list[0].MinProfit != 10000 ||
+		list[1].Key != "cooking" || list[1].Recipes < 50 || list[1].MinProfit != 500 {
 		t.Fatalf("%d %+v", c, list)
 	}
 	var v struct {
 		Houses []struct {
-			ID int64 `json:"id"`
+			ID        int64 `json:"id"`
+			AsOf      int64 `json:"as_of"`
+			StaleAsOf int64 `json:"stale_as_of"`
 		} `json:"houses"`
 		Rows []struct {
 			Item   int64 `json:"item"`
@@ -412,23 +422,31 @@ func TestProfessionsAPI(t *testing.T) {
 				Median int64  `json:"median"`
 			} `json:"timing"`
 		} `json:"rows"`
-		Target int64 `json:"target"`
+		Min      int64 `json:"min"`
+		Recovery struct {
+			Text string `json:"text"`
+		} `json:"recovery"`
 	}
-	if c := get("/api/professions?prof=leatherworking&target=100", &v); c != 200 {
+	if c := get("/api/professions?prof=leatherworking&min=100", &v); c != 200 {
 		t.Fatalf("status %d", c)
 	}
-	if len(v.Rows) != list[0].Recipes || len(v.Houses) != 2 || v.Houses[0].ID != 113 || v.Houses[1].ID != 116 || v.Target != 100 {
-		t.Fatalf("houses %+v target %d rows %d", v.Houses, v.Target, len(v.Rows))
+	if len(v.Rows) != list[0].Recipes || len(v.Houses) != 2 || v.Houses[0].ID != 113 || v.Houses[1].ID != 116 || v.Min != 100 || v.Recovery.Text != "about 1 in 3" {
+		t.Fatalf("houses %+v min %d rows %d", v.Houses, v.Min, len(v.Rows))
+	}
+	// The page warns when either feed is hours old.
+	if h := v.Houses[0]; h.StaleAsOf == 0 || h.StaleAsOf >= h.AsOf {
+		t.Errorf("gear scan 5 h behind: %+v", h)
 	}
 	if s := v.Rows[0].Houses[0].State; s != "no_data" {
 		t.Errorf("empty fixture should price nothing, got %s", s)
 	}
 	var cook struct {
+		Min  int64 `json:"min"`
 		Rows []struct {
 			Item int64 `json:"item"`
 		} `json:"rows"`
 	}
-	if c := get("/api/professions?prof=cooking", &cook); c != 200 || len(cook.Rows) != list[1].Recipes {
+	if c := get("/api/professions?prof=cooking", &cook); c != 200 || len(cook.Rows) != list[1].Recipes || cook.Min != 500 {
 		t.Fatalf("cooking: status %d, %d rows, want %d", c, len(cook.Rows), list[1].Recipes)
 	}
 	timed := 0
@@ -437,7 +455,7 @@ func TestProfessionsAPI(t *testing.T) {
 			continue
 		}
 		timed++
-		if r.Item != 15564 || r.Timing.State != "noprofit" || r.Timing.Crafts != 10 || r.Timing.Cost != 2000 || r.Timing.Median != 2500 {
+		if r.Item != 15564 || r.Timing.State != "craft" || r.Timing.Crafts != 10 || r.Timing.Cost != 2000 || r.Timing.Median != 2500 {
 			t.Errorf("timing for %d: %+v", r.Item, *r.Timing)
 		}
 	}
@@ -447,11 +465,11 @@ func TestProfessionsAPI(t *testing.T) {
 	if c := get("/api/professions?prof=nope", nil); c != 404 {
 		t.Errorf("unknown profession: %d", c)
 	}
-	if c := get("/api/professions?prof=leatherworking&target=9223372036854775807", nil); c != 400 {
-		t.Errorf("huge target: %d", c)
+	if c := get("/api/professions?prof=leatherworking&min=9223372036854775807", nil); c != 400 {
+		t.Errorf("huge minimum: %d", c)
 	}
-	if c := get("/api/professions?prof=leatherworking&target=x", nil); c != 400 {
-		t.Errorf("bad target: %d", c)
+	if c := get("/api/professions?prof=leatherworking&min=x", nil); c != 400 {
+		t.Errorf("bad minimum: %d", c)
 	}
 }
 

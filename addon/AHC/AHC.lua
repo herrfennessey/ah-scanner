@@ -80,11 +80,11 @@ local function itemName(itemLink)
   return name
 end
 
--- craftLine adds whether now is a cheap moment to buy a batch's materials, on any tooltip of a
--- product with a craft signal (the profession window, a link, your bags).
+-- craftLine adds the profit of crafting a product now, on any of its tooltips (the profession
+-- window, a link, your bags).
 local function craftLine(tip, id)
   local line = AHC.CraftLine(AHC_DATA, id, time())
-  if line and not hasLine(tip, "AHC: Craft") and not hasLine(tip, "AHC: Wait to craft") and not hasLine(tip, "AHC: Cheap to craft") then
+  if line and not hasLine(tip, "AHC: Craft now") and not hasLine(tip, "AHC: +") and not hasLine(tip, "AHC: -") then
     tip:AddLine(line, 1, 0.82, 0)
     return true
   end

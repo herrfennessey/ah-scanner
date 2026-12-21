@@ -1,5 +1,6 @@
 -- Plain Lua tests for the craft line: lua addon/AHC/test/craft_test.lua (from the repo root).
 local dir = arg[0]:match("^(.*)/test/[^/]+$") or "addon/AHC"
+dofile(dir .. "/Deals.lua")
 dofile(dir .. "/Decide.lua")
 
 local failures = 0
@@ -13,22 +14,18 @@ end
 local now = 1000000
 local data = {v = 2, generated = now, start = now, cut = {}, items = {},
   crafts = {
-    [1] = {st = "craft", p = -0.12, n = 10},
-    [2] = {st = "wait", p = 0.08, n = 10},
-    [3] = {st = "noprofit", p = -0.3, n = 10},
-    [4] = {st = "short", p = 0, n = 10},
-    [5] = {st = "new", p = 0, n = 10},
-    [6] = {st = "craft", p = 0, n = 10},
-    [7] = {st = "wait", p = 0.004, n = 10},
+    [1] = {st = "now", n = 36700},
+    [2] = {st = "hold", n = 700, r = 10400},
+    [3] = {st = "hold", n = -300, r = 10400},
+    [4] = {st = "craft", p = -0.12}, -- from a data file older than this code
+    [5] = {st = "wait", p = 0.08},
   }}
 
-eq("craft", AHC.CraftLine(data, 1, now), "AHC: Craft now (12% under 3-day median)")
-eq("wait", AHC.CraftLine(data, 2, now), "AHC: Wait to craft (8% over 3-day median)")
-eq("noprofit", AHC.CraftLine(data, 3, now), "AHC: Cheap to craft, no profit")
-eq("short: no line", AHC.CraftLine(data, 4, now), nil)
-eq("new: no line", AHC.CraftLine(data, 5, now), nil)
-eq("at the median", AHC.CraftLine(data, 6, now), "AHC: Craft now (at the 3-day median)")
-eq("barely over", AHC.CraftLine(data, 7, now), "AHC: Wait to craft (just over 3-day median)")
+eq("craft", AHC.CraftLine(data, 1, now), "AHC: Craft now, +3g67s a craft")
+eq("hold", AHC.CraftLine(data, 2, now), "AHC: +7s a craft now, +1g04s if the price recovers")
+eq("hold at a loss", AHC.CraftLine(data, 3, now), "AHC: -3s a craft now, +1g04s if the price recovers")
+eq("old craft entry: no line", AHC.CraftLine(data, 4, now), nil)
+eq("old wait entry: no line", AHC.CraftLine(data, 5, now), nil)
 eq("unknown item: no line", AHC.CraftLine(data, 99, now), nil)
 eq("stale data: no line", AHC.CraftLine(data, 1, now + 6 * 3600 + 1), nil)
 eq("no crafts table: no line", AHC.CraftLine({generated = now, items = {}}, 1, now), nil)
