@@ -427,7 +427,7 @@ Professions page knows how to craft: crafts hardly ever sell there).
   window (12 h + twice the median time a listing took to sell, up to 7 days). It's served as Lua
   at `/api/addon/data.lua`.
 - **Flips.** The addon reads your last purchase of the item from Journalator. Past the window it says
-  `Sell`. Otherwise it holds while the floor, after the cut and deposit, is under what you paid.
+  `Sell`. Otherwise it holds while the list price, after the cut and deposit, is under what you paid.
 - **What to list at.** The cheapest listing, but at most 10% over what buyers usually pay: listings
   25%+ over it had 4% confirmed sold, against 18% near it (leatherworking, Nov 21 – Dec 16). With
   nothing listed, what buyers usually pay: an empty auction house didn't support a markup (36%
@@ -442,8 +442,8 @@ Professions page knows how to craft: crafts hardly ever sell there).
   `AHC: Cheap to craft, no profit`. It judges buying every material for a batch at once, and
   "craft now" must clear the page's default 50s profit per craft. Once
   crafted, the Sell / Hold line says when to post.
-- **Holding past cost** (the floor after the cut and deposit is under what you paid) shows the
-  window's end: only a new floor at the next sync can change that answer.
+- **Holding past cost** (the list price after the cut and deposit is under what you paid) shows the
+  window's end: only new prices at the next sync can change that answer.
 
 ### Live deals at the auction house
 

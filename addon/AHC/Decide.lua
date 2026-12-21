@@ -38,8 +38,11 @@ function AHC.Decide(data, itemID, now, bought)
     return "hold", untilT, house
   end
   local cut = (data.cut and data.cut[house]) or 0
-  if bought and bought.price and e.f > 0 and e.f * (1 - cut) - e.d < bought.price then
-    -- Under cost: only a new floor (next sync) can change that, so hold to the window's end.
+  -- Judged at the price the line says to list at, which can be well under the cheapest listing.
+  local price = AHC.Price(data, itemID, now, house)
+  local listAt = price and price.p or e.f
+  if bought and bought.price and listAt > 0 and listAt * (1 - cut) - e.d < bought.price then
+    -- Under cost: only new prices (next sync) can change that, so hold to the window's end.
     return "hold", windowEnd, house
   end
   return "sell", nil, house
