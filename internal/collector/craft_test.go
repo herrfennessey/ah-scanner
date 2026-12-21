@@ -107,8 +107,12 @@ func testRefreshCraft(t *testing.T, ctx context.Context, st *store.Store, now ti
 
 func TestAddonCrafts(t *testing.T) {
 	at := time.Unix(1_800_000_000, 0)
-	got := AddonCrafts(map[int64]profession.Timing{252487: {State: "craft", Pct: -0.12, Crafts: 10, At: at.Unix()}}, at)
-	if c := got[252487]; c.State != "craft" || c.Pct != -0.12 || c.Crafts != 10 || len(got) != 1 {
+	got := AddonCrafts(map[int64]profession.Signal{
+		1: {Verdict: profession.VerdictCraft, Profit: 36700, At: at.Unix()},
+		2: {Verdict: profession.VerdictHold, Profit: 700, Recover: 10421, At: at.Unix()},
+		3: {Verdict: profession.VerdictNo, Profit: 5, At: at.Unix()},
+	}, at)
+	if len(got) != 2 || got[1] != (report.AddonCraft{State: "craft", Profit: 36700}) || got[2] != (report.AddonCraft{State: "hold", Profit: 700, Recover: 10421}) {
 		t.Fatalf("got %+v", got)
 	}
 	if AddonCrafts(nil, at) == nil {
@@ -153,44 +157,85 @@ func TestRefreshCraftTimingsCarryTheirTime(t *testing.T) {
 
 func TestAddonCraftsDropsStale(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	got := AddonCrafts(map[int64]profession.Timing{
-		1: {State: "craft", At: now.Unix() - 3600},
-		2: {State: "craft", At: now.Unix() - 7*3600},
+	got := AddonCrafts(map[int64]profession.Signal{
+		1: {Verdict: "craft", At: now.Unix() - 3600},
+		2: {Verdict: "craft", At: now.Unix() - 7*3600},
 	}, now)
 	if _, ok := got[1]; !ok || len(got) != 1 {
 		t.Fatalf("got %+v, want only the fresh one", got)
 	}
 }
 
-// The addon reads the collector's signal, so a cheap batch nobody buys the product of must reach
-// it as "noprofit", as on the Professions page, never as "craft".
-func TestQualifyCraftsAppliesProfit(t *testing.T) {
-	st, now := craftFixture(t)
-	ctx := context.Background()
+var craftTestHouses = []report.FlipHouse{{ID: 113, Faction: "horde", Cut: 0.05, Tracked: true}}
+
+// leatherScan adds a scan an hour after craftFixture's last, with leather to craft from.
+func leatherScan(t *testing.T, st *store.Store, now time.Time) time.Time {
+	t.Helper()
+	at := now.Add(time.Hour)
 	l := listing.Listing{AuctionID: 99, ItemID: 8170, Quantity: 200, UnitPrice: 50, TimeLeft: listing.VeryLong}
-	sn := store.Snapshot{HouseID: 113, Kind: listing.Commodity, FetchedAt: now.Unix() + 3600, SHA256: "next"}
-	if _, err := st.ApplySnapshot(ctx, sn, []listing.Listing{l}); err != nil {
+	sn := store.Snapshot{HouseID: 113, Kind: listing.Commodity, FetchedAt: at.Unix(), SHA256: "next"}
+	if _, err := st.ApplySnapshot(context.Background(), sn, []listing.Listing{l}); err != nil {
 		t.Fatal(err)
 	}
-	tm, err := RefreshCraft(ctx, st, config.Craft{Batch: 10}, 113, now.Add(time.Hour), 30)
+	return at
+}
+
+// Cheap materials for something nobody buys are no reason to craft it.
+func TestCraftSignalsNeedBuyers(t *testing.T) {
+	st, now := craftFixture(t)
+	at := leatherScan(t, st, now)
+	sig, err := CraftSignals(context.Background(), st, craftTestHouses, 0.15, 113, at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tm[15564].State != "craft" {
-		t.Fatalf("fixture: want a cheap batch, got %+v", tm[15564])
+	if g, ok := sig[15564]; ok {
+		t.Fatalf("Rugged Armor Kit with no buyers: %+v", g)
 	}
-	houses := []report.FlipHouse{{ID: 113, Faction: "horde", Cut: 0.05, Tracked: true}}
-	q, err := QualifyCrafts(ctx, st, houses, 0.15, 113, now.Add(time.Hour), tm)
+}
+
+// The page and the tooltip must show the same price, verdict and profit for the same scan.
+func TestPageAndAddonAgree(t *testing.T) {
+	st, now := craftFixture(t)
+	at := leatherScan(t, st, now)
+	ctx := context.Background()
+	// Rugged Armor Kits usually sell at 2g and are listed from 1g50s now.
+	kit := listing.Listing{AuctionID: 500, ItemID: 15564, Quantity: 1, UnitPrice: 15000, TimeLeft: listing.VeryLong}
+	if _, err := st.ApplySnapshot(ctx, store.Snapshot{HouseID: 113, Kind: listing.Gear, FetchedAt: at.Unix(), SHA256: "kit"}, []listing.Listing{kit}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := st.DB.ExecContext(ctx, `INSERT INTO auction (house_id, kind, auction_id, item_id, variant, unit_price, qty_first, qty_last, first_seen, last_seen, closed_at, outcome)
+			VALUES (113,'gear',?,15564,'',20000,1,1,?,?,?,'sold')`, 600+i, at.Unix()-9000, at.Unix()-7200, at.Unix()-7200); err != nil {
+			t.Fatal(err)
+		}
+	}
+	houses := CraftHouses(craftTestHouses, 113)
+	p, _ := profession.Find("leatherworking")
+	m, hs, err := profession.Load(ctx, st.DB, p, 113, houses, at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g := q[15564]; g.State != "noprofit" || g.Cost != 2500 {
-		t.Fatalf("Rugged Armor Kit with no buyers: got %+v, want noprofit", g)
+	var page *profession.Row
+	for _, r := range profession.Rows(p, m, profession.Opts{Houses: hs, DepositRate: 0.15, MinProfit: profession.DefaultMinProfit(p.Key)}) {
+		if r.Item == 15564 {
+			page = &r
+		}
 	}
-	if tm[15564].State != "craft" {
-		t.Fatal("QualifyCrafts changed its input")
+	if page == nil || page.Verdict != "craft" || page.Houses[0].Ask != 15000 || page.Houses[0].Usual != 20000 {
+		t.Fatalf("page: %+v", page)
 	}
-	if len(q) != len(tm) {
-		t.Fatalf("%d signals out, %d in", len(q), len(tm))
+	ad, err := report.BuildAddonData(ctx, st, craftTestHouses, 0.15, 0.25, at, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pr := ad.Prices[15564][113]; pr.Ask != page.Houses[0].Ask || pr.Usual != page.Houses[0].Usual {
+		t.Errorf("tooltip price %+v, page %+v", pr, page.Houses[0])
+	}
+	sig, err := CraftSignals(ctx, st, craftTestHouses, 0.15, 113, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := sig[15564]; g.Verdict != page.Verdict || g.Profit != page.Houses[0].Profit || g.At != at.Unix() {
+		t.Errorf("tooltip signal %+v, page %+v", g, page)
 	}
 }

@@ -380,7 +380,7 @@ func TestProfessionsAPI(t *testing.T) {
 		}
 		return resp.StatusCode
 	}
-	// 30 hours of Rugged Armor Kit batch costs at 2500, then 2000 now: cheap, but no buyers' price.
+	// 30 hours of Rugged Armor Kit batch costs at 2500, then 2000 now: cheap materials.
 	pts := map[int64][]byte{}
 	base := time.Now().Add(-31 * time.Hour).Unix()
 	for i := 0; i < 30; i++ {
@@ -441,7 +441,7 @@ func TestProfessionsAPI(t *testing.T) {
 			continue
 		}
 		timed++
-		if r.Item != 15564 || r.Timing.State != "noprofit" || r.Timing.Crafts != 10 || r.Timing.Cost != 2000 || r.Timing.Median != 2500 {
+		if r.Item != 15564 || r.Timing.State != "craft" || r.Timing.Crafts != 10 || r.Timing.Cost != 2000 || r.Timing.Median != 2500 {
 			t.Errorf("timing for %d: %+v", r.Item, *r.Timing)
 		}
 	}

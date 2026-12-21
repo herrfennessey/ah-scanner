@@ -196,8 +196,8 @@ type Point struct {
 
 // Timing says whether now is a good time to buy a batch's materials.
 type Timing struct {
-	// State: craft (at or under the median), wait (over it), noprofit (cheap, but under the target
-	// profit: set by ApplyTiming), short (not buyable now), new (under a day of history).
+	// State: craft (at or under the median), wait (over it), short (not buyable now), new (under a
+	// day of history). It judges the materials only: whether crafting pays is Row.Verdict.
 	State  string  `json:"state"`
 	Crafts int64   `json:"crafts"`
 	Cost   int64   `json:"cost"`   // the batch now
@@ -343,67 +343,50 @@ func Products() map[int64]bool {
 	return out
 }
 
-// ApplyTiming attaches each recipe's craft signal to its row. A cheap batch ("craft") must also
-// clear o.MinProfit per craft at its batch cost (cost ÷ crafts) on its best house, priced at what
-// buyers paid there; otherwise, or with no buyers' price to go by, it is "noprofit".
-func ApplyTiming(rows []Row, t map[int64]Timing, o Opts) {
-	cut := map[int64]float64{}
-	for _, h := range o.Houses {
-		cut[h.ID] = h.Cut
-	}
+// ApplyTiming attaches to each row how its materials' cost compares with the past days.
+func ApplyTiming(rows []Row, t map[int64]Timing) {
 	for i := range rows {
-		g, ok := t[rows[i].Item]
-		if !ok {
-			continue
+		if g, ok := t[rows[i].Item]; ok {
+			rows[i].Timing = &g
 		}
-		if g.State == "craft" {
-			best, priced := 0.0, false
-			for _, h := range rows[i].Houses {
-				// A buyers' price is enough: the batch cost already priced every material, crafting
-				// the ones not listed, so the row's own CostOK (direct materials only) doesn't apply.
-				if h.State != "priced" || h.Usual <= 0 {
-					continue
-				}
-				p := float64(h.Usual)*(1-cut[h.House])*float64(max(rows[i].Per, 1)) - float64(g.Cost)/float64(max(g.Crafts, 1))
-				if !priced || p > best {
-					best, priced = p, true
-				}
-			}
-			if !priced || best < float64(o.MinProfit) {
-				g.State = "noprofit"
-			}
-		}
-		rows[i].Timing = &g
 	}
 }
 
-// Qualify applies ApplyTiming's profit check to the whole craft signal at DefaultMinProfit, loading
-// the market of each profession with a cheap batch as of now. houses: the materials house first,
-// then the other houses a craft may sell on. t is left unchanged.
-func Qualify(ctx context.Context, db *sql.DB, mats int64, houses []HouseInfo, now time.Time, depositRate float64, t map[int64]Timing) (map[int64]Timing, error) {
-	out := make(map[int64]Timing, len(t))
-	for id, g := range t {
-		out[id] = g
-	}
+// Signal is a product's verdict for the addon, as the Professions page shows it at the default
+// minimum profit. Recover is the profit at the usual price, when listed well under it; At the
+// materials house's scan it was judged at.
+type Signal struct {
+	Verdict         string
+	Profit, Recover int64
+	At              int64
+}
+
+// Signals prices every profession as of now and returns each priced product's verdict. houses: the
+// materials house first, then the other houses a craft may sell on.
+func Signals(ctx context.Context, db *sql.DB, mats int64, houses []HouseInfo, now time.Time, depositRate float64) (map[int64]Signal, error) {
+	out := map[int64]Signal{}
 	for _, p := range All() {
-		cheap := false
-		for _, r := range p.Recipes {
-			cheap = cheap || t[r.Item].State == "craft"
-		}
-		if !cheap {
-			continue
-		}
 		m, hs, err := Load(ctx, db, p, mats, houses, now)
 		if err != nil {
 			return nil, fmt.Errorf("%s market: %w", p.Key, err)
 		}
-		rows := Rows(p, m, Opts{Houses: hs, DepositRate: depositRate, MinProfit: DefaultMinProfit(p.Key)})
-		ApplyTiming(rows, t, Opts{Houses: hs, DepositRate: depositRate, MinProfit: DefaultMinProfit(p.Key)})
-		for _, r := range rows {
-			if r.Timing != nil {
-				out[r.Item] = *r.Timing
-			}
+		if len(hs) == 0 {
+			continue
 		}
+		addSignals(out, Rows(p, m, Opts{Houses: hs, DepositRate: depositRate, MinProfit: DefaultMinProfit(p.Key)}), hs[0].AsOf)
 	}
 	return out, nil
+}
+
+// addSignals adds the rows with a verdict; of several recipes for one product, the most profitable.
+func addSignals(out map[int64]Signal, rows []Row, at int64) {
+	for _, r := range rows {
+		if r.Verdict == "" {
+			continue
+		}
+		h := r.Houses[0]
+		if g, ok := out[r.Item]; !ok || h.Profit > g.Profit {
+			out[r.Item] = Signal{Verdict: r.Verdict, Profit: h.Profit, Recover: h.RecoverProfit, At: at}
+		}
+	}
 }

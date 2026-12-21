@@ -309,8 +309,8 @@ func TestLuaQuote(t *testing.T) {
 
 func TestAddonLuaCrafts(t *testing.T) {
 	d := PlanAddon([]AddonStats{addonTestStats(8170, 113)}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
-	d.Crafts = map[int64]AddonCraft{252487: {State: "craft", Pct: -0.1234, Crafts: 10}, 15067: {State: "wait", Pct: 0.08, Crafts: 10}}
-	want := "crafts={\n[15067]={st=\"wait\",p=0.08,n=10},\n[252487]={st=\"craft\",p=-0.12,n=10},\n},\nprices={\n"
+	d.Crafts = map[int64]AddonCraft{252487: {State: "craft", Profit: 57027}, 15067: {State: "hold", Profit: -700, Recover: 10421}}
+	want := "crafts={\n[15067]={st=\"hold\",n=-700,r=10421},\n[252487]={st=\"craft\",n=57027},\n},\nprices={\n"
 	if lua := string(d.Lua()); !strings.Contains(lua, want) {
 		t.Errorf("Lua\n%s\nlacks\n%s", lua, want)
 	}

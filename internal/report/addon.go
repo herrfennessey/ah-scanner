@@ -330,7 +330,7 @@ type AddonData struct {
 	// Ledges: limits for buying out units dumped under their usual price, by item, on LedgeHouse.
 	LedgeHouse int64
 	Ledges     map[int64]AddonLedge
-	// Crafts: whether now is a cheap moment to buy a product's materials, by product item.
+	// Crafts: products worth crafting now, or only if the price recovers, by product item.
 	Crafts map[int64]AddonCraft
 	// Prices: what to list an item at, by item and house, also for items too thin for Items.
 	Prices map[int64]map[int64]AddonPrice
@@ -363,12 +363,11 @@ func (d *AddonData) SellOn(house int64, items map[int64]bool) {
 	}
 }
 
-// AddonCraft is a product's craft signal for the addon (see profession.Timing): State craft, wait,
-// noprofit, short or new; Pct the batch's cost against its 3-day median.
+// AddonCraft is a product's verdict for the addon (see profession.Signal): State craft or hold,
+// Profit per craft at today's price and, on hold, Recover at the usual one.
 type AddonCraft struct {
-	State  string
-	Pct    float64
-	Crafts int64
+	State           string
+	Profit, Recover int64
 }
 
 // addonMinProfit: Dave's floor for a deal worth showing, 1g.
@@ -491,7 +490,11 @@ func (d *AddonData) Lua() []byte {
 	b.WriteString("},\ncrafts={\n")
 	for _, id := range slices.Sorted(maps.Keys(d.Crafts)) {
 		c := d.Crafts[id]
-		fmt.Fprintf(&b, "[%d]={st=%s,p=%s,n=%d},\n", id, luaQuote(c.State), strconv.FormatFloat(c.Pct, 'f', 2, 64), c.Crafts)
+		fmt.Fprintf(&b, "[%d]={st=%s,n=%d", id, luaQuote(c.State), c.Profit)
+		if c.Recover != 0 {
+			fmt.Fprintf(&b, ",r=%d", c.Recover)
+		}
+		b.WriteString("},\n")
 	}
 	b.WriteString("},\nprices={\n")
 	for _, id := range slices.Sorted(maps.Keys(d.Prices)) {

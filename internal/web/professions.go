@@ -108,7 +108,7 @@ func (s *Server) apiProfessions(w http.ResponseWriter, r *http.Request) {
 	}
 	o := profession.Opts{Houses: houses, DepositRate: s.Cfg.DepositRate, MinProfit: least}
 	rows := profession.Rows(p, m, o)
-	profession.ApplyTiming(rows, tm, o)
+	profession.ApplyTiming(rows, tm)
 	writeJSON(w, professionView{
 		Profession: p.Key, Name: p.Name, ClientBuild: profession.ClientBuild, APIBuild: profession.APIBuild,
 		Houses: houses, DepositHours: 8, DepositRate: s.Cfg.DepositRate, Min: least, Recovery: profession.RecoveryOdds(p.Key), AsOf: newest,

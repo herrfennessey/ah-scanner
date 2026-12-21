@@ -60,21 +60,20 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 		return fmt.Errorf("flip history: %w", err)
 	}
 	c.Log.Info("flips refreshed", "items", len(in.Items), "bytes", len(b), "took", time.Since(start).Round(time.Millisecond))
-	// Like the addon file, the craft signal is a side product: a failure is only logged.
+	// Like the addon file, the craft history and verdicts are side products: a failure is only logged.
 	if house := c.SupplyHouse(); house != 0 {
 		cs := time.Now()
 		now := time.Now()
-		tm, err := RefreshCraft(ctx, c.Store, c.Cfg.Craft, house, now, c.Cfg.AuctionRetentionDays)
-		if err == nil {
-			// The addon reads this signal: a cheap batch must also clear the page's default target.
-			tm, err = QualifyCrafts(ctx, c.Store, c.FlipHouses(), c.Cfg.DepositRate, house, now, tm)
-		}
-		if err != nil {
-			c.crafts = nil // never leave an old signal in a fresh addon file
+		// The materials' cost history, for the Professions page.
+		if _, err := RefreshCraft(ctx, c.Store, c.Cfg.Craft, house, now, c.Cfg.AuctionRetentionDays); err != nil {
 			c.Log.Error("craft refresh", "err", err)
+		}
+		var err error
+		if c.crafts, err = CraftSignals(ctx, c.Store, c.FlipHouses(), c.Cfg.DepositRate, house, now); err != nil {
+			c.crafts = nil // never leave an old verdict in a fresh addon file
+			c.Log.Error("craft verdicts", "err", err)
 		} else {
-			c.crafts = tm
-			c.Log.Info("craft refreshed", "recipes", len(tm), "took", time.Since(cs).Round(time.Millisecond))
+			c.Log.Info("craft refreshed", "products", len(c.crafts), "took", time.Since(cs).Round(time.Millisecond))
 		}
 	}
 	// The addon file is a side product: a failure is logged so it never holds up the Supply page.
