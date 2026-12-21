@@ -380,6 +380,14 @@ func TestProfessionsAPI(t *testing.T) {
 		}
 		return resp.StatusCode
 	}
+	for kind, ago := range map[string]time.Duration{"commodity": time.Second, "gear": 5 * time.Hour} {
+		if _, err := st.DB.Exec(`DELETE FROM snapshot WHERE house_id=113 AND kind=?`, kind); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.DB.Exec(`INSERT INTO snapshot (house_id, kind, fetched_at, body_sha256) VALUES (113,?,?,?)`, kind, time.Now().Add(-ago).Unix(), "stale-"+kind); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// 30 hours of Rugged Armor Kit batch costs at 2500, then 2000 now: cheap materials.
 	pts := map[int64][]byte{}
 	base := time.Now().Add(-31 * time.Hour).Unix()
@@ -398,7 +406,9 @@ func TestProfessionsAPI(t *testing.T) {
 	}
 	var v struct {
 		Houses []struct {
-			ID int64 `json:"id"`
+			ID        int64 `json:"id"`
+			AsOf      int64 `json:"as_of"`
+			StaleAsOf int64 `json:"stale_as_of"`
 		} `json:"houses"`
 		Rows []struct {
 			Item   int64 `json:"item"`
@@ -422,6 +432,10 @@ func TestProfessionsAPI(t *testing.T) {
 	}
 	if len(v.Rows) != list[0].Recipes || len(v.Houses) != 2 || v.Houses[0].ID != 113 || v.Houses[1].ID != 116 || v.Min != 100 || v.Recovery.Text != "about 1 in 3" {
 		t.Fatalf("houses %+v min %d rows %d", v.Houses, v.Min, len(v.Rows))
+	}
+	// The page warns when either feed is hours old.
+	if h := v.Houses[0]; h.StaleAsOf == 0 || h.StaleAsOf >= h.AsOf {
+		t.Errorf("gear scan 5 h behind: %+v", h)
 	}
 	if s := v.Rows[0].Houses[0].State; s != "no_data" {
 		t.Errorf("empty fixture should price nothing, got %s", s)

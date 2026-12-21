@@ -1650,7 +1650,10 @@ async function renderProfessions() {
       </tr>${open.has(key) ? `<tr class="prof-detail"><td colspan="7">${profDetail(r, d, items)}</td></tr>` : ""}`;
     }).join("");
     const asOf = d.houses.map((h) => `${esc(houseShort(h))} ${ago(h.as_of)}${h.partial ? " (today only)" : ""}`).join(", ");
-    out.innerHTML = `
+    // Gear and commodities are separate feeds: with either stalled, verdicts rest on old listings.
+    const staleAt = d.houses[0]?.stale_as_of;
+    const stale = staleAt && Date.now() / 1000 - staleAt > 2 * 3600 ? `<p class="fine"><strong>Some ${esc(houseShort(d.houses[0]))} prices are from ${ago(staleAt)}, so these verdicts may be out of date.</strong></p>` : "";
+    out.innerHTML = `${stale}
       <p class="fine">${count(rows.length)} of ${count(d.rows.length)} recipes. ${f.all ? "" : `Showing those that make ${plain(d.min)}+ a craft now, or would if the price recovers. `}Click one for its materials, sales and break-even.${nHidden ? ` <button type="button" class="linkish" data-show-hidden aria-pressed="${showHidden}">${showHidden ? "Put away" : "Show"} ${count(nHidden)} hidden</button>` : ""}</p>
       <div class="scroll-x"><table class="mini flips prof">
         <thead><tr>${th("name", "Recipe")}${th("cost", "Materials", "One craft's materials, bought through the Horde listings now")}${th("ask", "List at", "The cheapest listing on Horde, at most 10% over what buyers usually pay; what they usually pay when none is listed")}${th("profit", "Profit now", "Per craft, sold at the list price, after the cut")}${th("recover", "If it recovers", "Per craft at what buyers usually pay, when it's listed over 10% under that")}${th("sold", "Sold/d", "Units sold per day on Horde, the tracker's lower bound")}${th("verdict", "Verdict", "Craft: makes your minimum now. Only if you hold: makes it at the usual price")}</tr></thead>

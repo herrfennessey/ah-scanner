@@ -34,10 +34,10 @@ type HouseInfo struct {
 	Faction     string  `json:"faction"`
 	Cut         float64 `json:"cut"`
 	DepositMult float64 `json:"deposit_mult"`
-	AsOf        int64   `json:"as_of"`   // newest scan
-	StaleAsOf   int64   `json:"-"`       // newest scan of whichever feed (gear, commodities) is further behind
-	Days        int     `json:"days"`    // days the volume averages over
-	Partial     bool    `json:"partial"` // only today's partial day was available
+	AsOf        int64   `json:"as_of"`       // newest scan
+	StaleAsOf   int64   `json:"stale_as_of"` // newest scan of whichever feed (gear, commodities) is further behind
+	Days        int     `json:"days"`        // days the volume averages over
+	Partial     bool    `json:"partial"`     // only today's partial day was available
 }
 
 // Market is everything Rows needs, loaded by Load.
