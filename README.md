@@ -408,8 +408,14 @@ untested.
 
 ## In-game addon (`addon/AHC`)
 
-Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
-`AHC: Hold until 15:00`, with `on Blackwater` when that house nets more after its cut and deposit.
+Hover an item in your bags and one line says what to do with it and what to list it at:
+
+    AHC: Sell, list at 239g (none listed; buyers usually pay this)
+    AHC: Sell, list at 200g (cheapest now; buyers usually pay 239g)
+    AHC: Hold until 15:00 (list price now 4g99s)
+
+with `on Blackwater` when that house nets more after its cut and deposit (never for something the
+Professions page knows how to craft: crafts hardly ever sell there).
 
 - **Where the advice comes from.** After each publish the collector works out, for every item
   with 10+ confirmed sales in 14 days on Horde or Blackwater, which of the next 48 hours are good
@@ -421,7 +427,16 @@ Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
   window (12 h + twice the median time a listing took to sell, up to 7 days). It's served as Lua
   at `/api/addon/data.lua`.
 - **Flips.** The addon reads your last purchase of the item from Journalator. Past the window it says
-  `Sell`. Otherwise it holds while the floor, after the cut and deposit, is under what you paid.
+  `Sell`. Otherwise it holds while the list price, after the cut and deposit, is under what you paid.
+- **What to list at.** The cheapest listing, but at most 10% over what buyers usually pay: listings
+  25%+ over it had 4% confirmed sold, against 18% near it (leatherworking, Nov 21 – Dec 16). With
+  nothing listed, what buyers usually pay: an empty auction house didn't support a markup (36%
+  confirmed sold at that price, 26% at 5–50% over, 10% at more than double). That's the median paid
+  over 24 h (3+ purchases), else 7 days (3+), else 14 days (`few sales` under 3). An item too thin
+  for sell/hold advice gets just the price, `AHC: List at …`. No price for random-suffix items (one
+  id covers them all) or soulbound ones. When a vendor pays more than the list price after the cut, it
+  says `AHC: Vendor it for 2g50s (list price only 50s44c)` instead. The prices are the last sync's,
+  not live.
 - **Only on items you hold**, and no line when the file is more than 6 hours old.
 - **When to craft.** A product with a craft signal (Professions page, **Craft**) gets a second line
   on any of its tooltips, in your bags or not, e.g. in the profession window:
@@ -429,8 +444,8 @@ Hover an item in your bags and one line says what to do with it: `AHC: Sell` or
   `AHC: Cheap to craft, no profit`. It judges buying every material for a batch at once, and
   "craft now" must clear the page's default 50s profit per craft. Once
   crafted, the Sell / Hold line says when to post.
-- **Holding past cost** (the floor after the cut and deposit is under what you paid) shows the
-  window's end: only a new floor at the next sync can change that answer.
+- **Holding past cost** (the list price after the cut and deposit is under what you paid) shows the
+  window's end: only new prices at the next sync can change that answer.
 
 ### Live deals at the auction house
 

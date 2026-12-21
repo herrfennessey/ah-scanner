@@ -18,6 +18,7 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/blizzard"
 	"github.com/herrfennessey/ah-scanner/internal/collector"
 	"github.com/herrfennessey/ah-scanner/internal/config"
+	"github.com/herrfennessey/ah-scanner/internal/profession"
 	"github.com/herrfennessey/ah-scanner/internal/report"
 	"github.com/herrfennessey/ah-scanner/internal/rollup"
 	"github.com/herrfennessey/ah-scanner/internal/store"
@@ -252,6 +253,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 					return fmt.Errorf("rebuild craft profit: %w", err)
 				}
 				ad.Crafts = collector.AddonCrafts(tm, time.Unix(ad.Generated, 0))
+				ad.SellOn(horde, profession.Products())
 				if err := st.SaveAddonCache(ctx, ad.Generated, ad.Lua()); err != nil {
 					return fmt.Errorf("rebuild addon: %w", err)
 				}

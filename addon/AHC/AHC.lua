@@ -1,4 +1,4 @@
--- AHC: one line on item tooltips, "AHC: Sell" or "AHC: Hold until HH:MM", from the NUC's data
+-- AHC: one line on item tooltips, "AHC: Sell, list at 4g99s" or "AHC: Hold until HH:MM", from the NUC's data
 -- (Data.lua) and what you last paid (Journalator). The decision itself is AHC.Decide (Decide.lua).
 AHC = AHC or {}
 
@@ -58,7 +58,7 @@ local function hasLine(tip, prefix)
   return false
 end
 
-local SELL_PREFIXES = {"AHC: Sell", "AHC: Hold"}
+local SELL_PREFIXES = {"AHC: Sell", "AHC: Hold", "AHC: List at", "AHC: Vendor it"}
 local function hasSellLine(tip)
   for _, p in ipairs(SELL_PREFIXES) do
     if hasLine(tip, p) then return true end
@@ -96,10 +96,13 @@ local function annotate(tip, itemLink)
   local id = tonumber(itemLink:match("item:(%d+)"))
   if not id then return end
   local shown = false
-  if AHC_DATA.items and AHC_DATA.items[id] and inBags(id) then
+  local known = (AHC_DATA.items and AHC_DATA.items[id]) or (AHC_DATA.prices and AHC_DATA.prices[id])
+  -- A soulbound item can't be listed, whatever others of it sell for.
+  if known and inBags(id) and not (ITEM_SOULBOUND and hasLine(tip, ITEM_SOULBOUND)) then
     local name = itemName(itemLink)
     local verdict, untilT, house = AHC.Decide(AHC_DATA, id, time(), AHC.Bought(itemLink, name))
-    local line = AHC.Line(verdict, untilT, house, function(t) return date("%H:%M", t) end)
+    local price, priceHouse = AHC.Price(AHC_DATA, id, time(), house)
+    local line = AHC.Line(verdict, untilT, house or priceHouse, function(t) return date("%H:%M", t) end, price)
     if line and not hasSellLine(tip) then
       tip:AddLine(line, 1, 0.82, 0)
       shown = true

@@ -26,6 +26,7 @@ local function tooltip()
     Show = function() end}
 end
 
+dofile(dir .. "/Deals.lua")
 dofile(dir .. "/Decide.lua")
 dofile(dir .. "/AHC.lua")
 local link = "|cffffffff|Hitem:8170::::::::60:::::|h[Rugged Leather]|h|r"
@@ -68,6 +69,37 @@ eq("in bags: sell line", tip.lines[1], "AHC: Sell")
 eq("in bags: craft line too", tip.lines[2], "AHC: Wait to craft (8% over 3-day median)")
 pcall(hooked, tip, {"8170"}, link)
 eq("a refresh adds neither again", #tip.lines, 2)
+
+-- An item too thin for sell/hold advice still gets a price, once, and only when you hold it.
+AHC_DATA.prices = {[13468] = {[113] = {p = 2390000, u = 2390000}}}
+local lotus = "|cffffffff|Hitem:13468::::::::60:::::|h[Black Lotus]|h|r"
+tip = tooltip()
+ok, err = pcall(hooked, tip, {"13468"}, lotus)
+eq("price only raises no error", ok and true or err, true)
+eq("price only", tip.lines[1], "AHC: List at 239g (none listed; buyers usually pay this)")
+pcall(hooked, tip, {"13468"}, lotus)
+eq("a refresh adds no second price", #tip.lines, 1)
+count = 0
+tip = tooltip()
+pcall(hooked, tip, {"13468"}, lotus)
+eq("price only, not in bags: no line", #tip.lines, 0)
+
+-- A refresh adds no second line when a vendor pays more either.
+count = 1
+AHC_DATA.prices[13468][113].v = 9990000
+tip = tooltip()
+pcall(hooked, tip, {"13468"}, lotus)
+pcall(hooked, tip, {"13468"}, lotus)
+eq("vendor line once", #tip.lines, 1)
+eq("vendor line", tip.lines[1], "AHC: Vendor it for 999g (list price only 239g)")
+
+-- A soulbound item can't be listed.
+count = 1
+ITEM_SOULBOUND = "Soulbound"
+tip = tooltip()
+tip:AddLine("Soulbound")
+pcall(hooked, tip, {"13468"}, lotus)
+eq("soulbound: no line", #tip.lines, 1)
 
 if failures > 0 then print(failures .. " failed"); os.exit(1) end
 print("ok")

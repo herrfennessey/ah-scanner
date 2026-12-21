@@ -3,6 +3,7 @@ package report
 import (
 	"context"
 	"database/sql"
+	"math"
 	"slices"
 	"sync"
 
@@ -137,11 +138,14 @@ func (c *StatsCache) eachScan(ctx context.Context, db *sql.DB, house, since int6
 type closureBucket struct {
 	recs []closureRec
 	secs []closureSecs
+	paid []closurePaid
 }
 
 type closureRec struct{ key, soldLo, amb, events int32 }
 
 type closureSecs struct{ key, secs int32 } // time to sell of one certain-sold auction
+
+type closurePaid struct{ key, price int32 } // unit price of one auction the tracker called sold
 
 func (h *closureHouse) key(k Key) int32 {
 	i, ok := h.idx[k]
@@ -155,7 +159,7 @@ func (h *closureHouse) key(k Key) int32 {
 
 // readClosures reads a house's closures closed at or after from into buckets.
 func readClosures(ctx context.Context, db *sql.DB, h *closureHouse, house, from int64) error {
-	rows, err := db.QueryContext(ctx, `SELECT item_id, variant, closed_at, first_seen, outcome, qty_last
+	rows, err := db.QueryContext(ctx, `SELECT item_id, variant, closed_at, first_seen, outcome, qty_last, COALESCE(unit_price,0)
 		FROM auction WHERE house_id=? AND closed_at>=? AND outcome IN (?,?,?,?)`,
 		house, from, tracker.Sold, tracker.Partial, tracker.Cancelled, tracker.ExpiredOrSold)
 	if err != nil {
@@ -165,9 +169,9 @@ func readClosures(ctx context.Context, db *sql.DB, h *closureHouse, house, from 
 	at := map[[2]int64]int{} // (closed_at, key) -> rec index in its bucket
 	for rows.Next() {
 		var k Key
-		var t, first, units int64
+		var t, first, units, price int64
 		var outcome string
-		if err := rows.Scan(&k.Item, &k.Variant, &t, &first, &outcome, &units); err != nil {
+		if err := rows.Scan(&k.Item, &k.Variant, &t, &first, &outcome, &units, &price); err != nil {
 			return err
 		}
 		b := h.buckets[t]
@@ -189,6 +193,10 @@ func readClosures(ctx context.Context, db *sql.DB, h *closureHouse, house, from 
 			if first > 0 && t > first {
 				b.secs = append(b.secs, closureSecs{key: ki, secs: int32(t - first)})
 			}
+			// Only the plain variant is priced; a price past int32 (over 200,000g) is no market price.
+			if outcome == tracker.Sold && k.Variant == "" && units > 0 && price > 0 && price <= math.MaxInt32 {
+				b.paid = append(b.paid, closurePaid{key: ki, price: int32(price)})
+			}
 		} else {
 			r.amb += int32(units)
 		}
@@ -197,9 +205,10 @@ func readClosures(ctx context.Context, db *sql.DB, h *closureHouse, house, from 
 	return rows.Err()
 }
 
-// each calls fn for every cached closure count of a house with closed_at >= since, after bringing
+// each calls fn for every cached closure count of a house with closed_at >= since, secs for each
+// time to sell and paid for each price a plain item sold at, after bringing
 // the house up to date: the whole window on first use, else from closureOverlap before the newest.
-func (c *StatsCache) each(ctx context.Context, db *sql.DB, house, since int64, fn func(k Key, t int64, r closureRec), secs func(k Key, s int64)) error {
+func (c *StatsCache) each(ctx context.Context, db *sql.DB, house, since int64, fn func(k Key, t int64, r closureRec), secs func(k Key, s int64), paid func(k Key, t, price int64)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	h := c.house(house)
@@ -222,6 +231,9 @@ func (c *StatsCache) each(ctx context.Context, db *sql.DB, house, since int64, f
 		}
 		for _, s := range b.secs {
 			secs(h.keys[s.key], int64(s.secs))
+		}
+		for _, p := range b.paid {
+			paid(h.keys[p.key], t, int64(p.price))
 		}
 	}
 	return nil

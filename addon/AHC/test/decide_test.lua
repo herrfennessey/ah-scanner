@@ -48,6 +48,18 @@ eq("schedule hold within the window", v, "hold"); eq("capped at the window end",
 v = AHC.Decide(data(0), 1, now, {price = 990, time = now})
 eq("nothing listed skips the cost check", v, "sell")
 
+-- With a list price, that is what the cost is judged at: never "Sell, list at" a loss.
+local function priced(f, entry)
+  local d = data(f)
+  d.prices = {[1] = {[113] = entry}}
+  return d
+end
+local paid = {price = 990, time = now}
+v, u = AHC.Decide(priced(3900, {p = 880, c = 3900, u = 800}), 1, now, paid)
+eq("cheapest far over usual, list price under cost: hold", v, "hold"); eq("to the window end", u, now + 43200)
+eq("none listed, usual price under cost: hold", (AHC.Decide(priced(0, {p = 800, u = 800}), 1, now, paid)), "hold")
+eq("list price over cost: sell", (AHC.Decide(priced(3900, {p = 2200, c = 3900, u = 2000}), 1, now, paid)), "sell")
+
 eq("stale data", (AHC.Decide(data(), 1, start + 6 * H + 1, nil)), nil)
 local d = data(); d.generated = start + 2 * H; d.start = start - 47 * H
 eq("schedule ran out", (AHC.Decide(d, 1, start + 2 * H, nil)), nil)
