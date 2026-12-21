@@ -36,6 +36,9 @@ type AddonStats struct {
 	MedianSellSecs int64                // median time to sell of certain-sold auctions (0 = none)
 	Floor, Listed  int64                // latest scan; 0 when none is listed now
 	SellPrice      int64                // vendor price
+	Plain          bool                 // never seen with a random suffix, on any house in the window
+	Usual          Usual                // what buyers usually pay here (only for plain items)
+	ScanAt         int64                // newest scan of its kind (gear or commodity) on this house
 }
 
 func addonBlock(t int64) int { return time.Unix(t, 0).In(rollup.Berlin).Hour() / addonBlockHours }
@@ -50,10 +53,44 @@ type addonAcc struct {
 	soldLo, amb [addonBlocks]int64
 	events      int
 	sellSecs    []int64
+	buys        map[buyAt]int64 // purchases of the plain variant
 	lastT       int64
 	lastKind    string
 	lastMin     int64
 	lastListed  int64
+}
+
+// buyAt is a purchase's unit price and the window it falls in, as in Buy.
+type buyAt struct {
+	price int64
+	days  int
+}
+
+// buy counts one purchase at t; those over 14 days old or after now don't count.
+func (a *addonAcc) buy(now, t, price int64) {
+	age := now - t
+	if age < 0 || age >= 14*86400 || price <= 0 {
+		return
+	}
+	days := 14
+	switch {
+	case age < 86400:
+		days = 1
+	case age < 7*86400:
+		days = 7
+	}
+	if a.buys == nil {
+		a.buys = map[buyAt]int64{}
+	}
+	a.buys[buyAt{price, days}]++
+}
+
+func (a *addonAcc) usual() Usual {
+	buys := make([]Buy, 0, len(a.buys))
+	for b, n := range a.buys {
+		buys = append(buys, Buy{Price: b.price, N: n, Days: b.days})
+	}
+	return UsualPrice(buys)
 }
 
 // LoadAddonStats computes AddonStats for every item on the tradable, tracked houses in a few
@@ -80,6 +117,7 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 	}
 
 	var out []AddonStats
+	suffixed := map[int64]bool{}
 	for _, h := range houses {
 		if h.ViewOnly || !h.Tracked {
 			continue
@@ -139,15 +177,15 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 		}
 
 		// Partial buys (few) are read each time; closed auctions (many) through the cache.
-		erows, err := st.DB.QueryContext(ctx, `SELECT item_id, variant, ts, outcome, units FROM sale_event WHERE house_id=? AND ts>=?`, h.ID, since)
+		erows, err := st.DB.QueryContext(ctx, `SELECT item_id, variant, ts, outcome, units, COALESCE(unit_price,0) FROM sale_event WHERE house_id=? AND ts>=?`, h.ID, since)
 		if err != nil {
 			return nil, err
 		}
 		for erows.Next() {
 			var k Key
-			var t, units int64
+			var t, units, price int64
 			var outcome string
-			if err := erows.Scan(&k.Item, &k.Variant, &t, &outcome, &units); err != nil {
+			if err := erows.Scan(&k.Item, &k.Variant, &t, &outcome, &units, &price); err != nil {
 				erows.Close()
 				return nil, err
 			}
@@ -157,6 +195,9 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 				case tracker.Certain(outcome):
 					a.soldLo[b] += units
 					a.events++
+					if outcome == tracker.Partial && k.Variant == "" && units > 0 {
+						a.buy(now.Unix(), t, price)
+					}
 				case tracker.Ambiguous(outcome):
 					a.amb[b] += units
 				}
@@ -177,6 +218,10 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 			if a := acc[k]; a != nil {
 				a.sellSecs = append(a.sellSecs, s)
 			}
+		}, func(k Key, t, price int64) {
+			if a := acc[k]; a != nil {
+				a.buy(now.Unix(), t, price)
+			}
 		})
 		if err != nil {
 			return nil, err
@@ -185,6 +230,9 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 		// One variant per item: the most-snapshotted.
 		pick := map[int64]Key{}
 		for k, a := range acc {
+			if k.Variant != "" {
+				suffixed[k.Item] = true
+			}
 			if p, ok := pick[k.Item]; !ok || a.rows > acc[p].rows || (a.rows == acc[p].rows && k.Variant < p.Variant) {
 				pick[k.Item] = k
 			}
@@ -192,6 +240,7 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 		for item, k := range pick {
 			a := acc[k]
 			s := AddonStats{Item: item, House: h.ID, Variant: k.Variant, SaleEvents: a.events, Commodity: a.lastKind == "commodity",
+				Usual: a.usual(), ScanAt: latest[a.lastKind],
 				MedianSellSecs: medianI(a.sellSecs), SellPrice: sellPrice[item]}
 			for b := 0; b < addonBlocks; b++ {
 				s.TypFloor[b] = medianI(a.mins[b])
@@ -204,6 +253,11 @@ func LoadAddonStats(ctx context.Context, st *store.Store, houses []FlipHouse, da
 				s.Floor, s.Listed = a.lastMin, a.lastListed
 			}
 			out = append(out, s)
+		}
+	}
+	for i := range out {
+		if out[i].Plain = !suffixed[out[i].Item]; !out[i].Plain {
+			out[i].Usual = Usual{}
 		}
 	}
 	return out, nil
@@ -278,6 +332,33 @@ type AddonData struct {
 	Ledges     map[int64]AddonLedge
 	// Crafts: whether now is a cheap moment to buy a product's materials, by product item.
 	Crafts map[int64]AddonCraft
+	// Prices: what to list an item at, by item and house, also for items too thin for Items.
+	Prices map[int64]map[int64]AddonPrice
+}
+
+// AddonPrice is what to list one unit at on a house (AskPrice) and why: the cheapest listing and
+// what buyers usually pay, 0 when there is none. Few: only one or two purchases to go by.
+type AddonPrice struct {
+	Ask, Cheapest, Usual int64
+	Few                  bool
+}
+
+// addonFresh is how old a house's newest scan may be for its prices to go in the file: a stalled
+// feed must not pass old prices off as current.
+const addonFresh = 6 * 3600
+
+// SellOn makes house the only one these items are priced and advised on.
+func (d *AddonData) SellOn(house int64, items map[int64]bool) {
+	for id := range items {
+		if it, ok := d.Items[id]; ok {
+			it.Best = house
+			d.Items[id] = it
+		}
+		maps.DeleteFunc(d.Prices[id], func(h int64, _ AddonPrice) bool { return h != house })
+		if len(d.Prices[id]) == 0 {
+			delete(d.Prices, id)
+		}
+	}
 }
 
 // AddonCraft is a product's craft signal for the addon (see profession.Timing): State craft, wait,
@@ -303,7 +384,8 @@ func addonWindow(medianSellSecs int64) int64 {
 // PlanAddon turns the stats into per-item advice (pure: no DB).
 func PlanAddon(stats []AddonStats, houses []FlipHouse, depositRate float64, p AddonParams, now time.Time) *AddonData {
 	start := now.Truncate(time.Hour).Unix()
-	d := &AddonData{Generated: now.Unix(), Start: start, Cut: map[int64]float64{}, Items: map[int64]AddonItem{}}
+	d := &AddonData{Generated: now.Unix(), Start: start, Cut: map[int64]float64{}, Items: map[int64]AddonItem{},
+		Prices: map[int64]map[int64]AddonPrice{}}
 	byID := map[int64]FlipHouse{}
 	for _, h := range houses {
 		if h.ViewOnly || !h.Tracked {
@@ -315,7 +397,16 @@ func PlanAddon(stats []AddonStats, houses []FlipHouse, depositRate float64, p Ad
 	bestNet := map[int64]float64{}
 	for _, s := range stats {
 		h, ok := byID[s.House]
-		if !ok || s.SaleEvents < p.MinEvents {
+		if !ok {
+			continue
+		}
+		if ask := AskPrice(s.Floor, s.Usual.Price); ask > 0 && s.Plain && now.Unix()-s.ScanAt <= addonFresh {
+			if d.Prices[s.Item] == nil {
+				d.Prices[s.Item] = map[int64]AddonPrice{}
+			}
+			d.Prices[s.Item][s.House] = AddonPrice{Ask: ask, Cheapest: s.Floor, Usual: s.Usual.Price, Few: s.Usual.Few}
+		}
+		if s.SaleEvents < p.MinEvents {
 			continue
 		}
 		var maxTyp int64
@@ -395,6 +486,28 @@ func (d *AddonData) Lua() []byte {
 	for _, id := range slices.Sorted(maps.Keys(d.Crafts)) {
 		c := d.Crafts[id]
 		fmt.Fprintf(&b, "[%d]={st=%s,p=%s,n=%d},\n", id, luaQuote(c.State), strconv.FormatFloat(c.Pct, 'f', 2, 64), c.Crafts)
+	}
+	b.WriteString("},\nprices={\n")
+	for _, id := range slices.Sorted(maps.Keys(d.Prices)) {
+		fmt.Fprintf(&b, "[%d]={", id)
+		for i, h := range slices.Sorted(maps.Keys(d.Prices[id])) {
+			x := d.Prices[id][h]
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, "[%d]={p=%d", h, x.Ask)
+			if x.Cheapest > 0 {
+				fmt.Fprintf(&b, ",c=%d", x.Cheapest)
+			}
+			if x.Usual > 0 {
+				fmt.Fprintf(&b, ",u=%d", x.Usual)
+			}
+			if x.Few {
+				b.WriteString(",f=1")
+			}
+			b.WriteByte('}')
+		}
+		b.WriteString("},\n")
 	}
 	fmt.Fprintf(&b, "},\nminprofit=%d,\ndeals={\n", d.MinProfit)
 	for _, id := range slices.Sorted(maps.Keys(d.Deals)) {

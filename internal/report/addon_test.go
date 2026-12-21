@@ -310,8 +310,136 @@ func TestLuaQuote(t *testing.T) {
 func TestAddonLuaCrafts(t *testing.T) {
 	d := PlanAddon([]AddonStats{addonTestStats(8170, 113)}, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
 	d.Crafts = map[int64]AddonCraft{252487: {State: "craft", Pct: -0.1234, Crafts: 10}, 15067: {State: "wait", Pct: 0.08, Crafts: 10}}
-	want := "crafts={\n[15067]={st=\"wait\",p=0.08,n=10},\n[252487]={st=\"craft\",p=-0.12,n=10},\n},\nminprofit="
+	want := "crafts={\n[15067]={st=\"wait\",p=0.08,n=10},\n[252487]={st=\"craft\",p=-0.12,n=10},\n},\nprices={\n"
 	if lua := string(d.Lua()); !strings.Contains(lua, want) {
 		t.Errorf("Lua\n%s\nlacks\n%s", lua, want)
+	}
+}
+
+func addonPriceStats(item, house int64, now time.Time) AddonStats {
+	s := addonTestStats(item, house)
+	s.Plain, s.ScanAt, s.Floor, s.Usual = true, now.Unix()-600, 2000, Usual{Price: 2390, N: 4, Window: "24h"}
+	return s
+}
+
+func TestAddonPrices(t *testing.T) {
+	now := berlinAt(1)
+	s := addonPriceStats(1, 113, now)
+	none := addonPriceStats(2, 113, now)
+	none.Floor = 0
+	d := PlanAddon([]AddonStats{s, none}, addonTestHouses, 0.2, DefaultAddonParams(), now)
+	if got, want := d.Prices[1][113], (AddonPrice{Ask: 2000, Cheapest: 2000, Usual: 2390}); got != want {
+		t.Errorf("listed: %+v, want %+v", got, want)
+	}
+	if got, want := d.Prices[2][113], (AddonPrice{Ask: 2390, Usual: 2390}); got != want {
+		t.Errorf("none listed: %+v, want %+v", got, want)
+	}
+}
+
+// Too few sales for sell/hold advice is still enough for a price.
+func TestAddonPricesThinItem(t *testing.T) {
+	now := berlinAt(1)
+	s := addonPriceStats(1, 113, now)
+	s.SaleEvents, s.Usual.Few = 1, true
+	d := PlanAddon([]AddonStats{s}, addonTestHouses, 0.2, DefaultAddonParams(), now)
+	if _, ok := d.Items[1]; ok || !d.Prices[1][113].Few || d.Prices[1][113].Ask != 2000 {
+		t.Errorf("items %+v prices %+v", d.Items, d.Prices)
+	}
+}
+
+// One id covers every random suffix, so a price would be some other item's.
+func TestAddonPricesSkipsSuffixed(t *testing.T) {
+	now := berlinAt(1)
+	s := addonPriceStats(1, 113, now)
+	s.Plain = false
+	d := PlanAddon([]AddonStats{s}, addonTestHouses, 0.2, DefaultAddonParams(), now)
+	if _, ok := d.Items[1]; !ok || len(d.Prices) != 0 {
+		t.Errorf("items %+v prices %+v", d.Items, d.Prices)
+	}
+}
+
+// A house whose feed stalled must not pass old prices off as current in a fresh file.
+func TestAddonPricesSkipsStalledHouse(t *testing.T) {
+	now := berlinAt(1)
+	s := addonPriceStats(1, 113, now)
+	s.ScanAt = now.Unix() - 6*3600 - 1
+	if d := PlanAddon([]AddonStats{s}, addonTestHouses, 0.2, DefaultAddonParams(), now); len(d.Prices) != 0 {
+		t.Errorf("prices %+v", d.Prices)
+	}
+}
+
+func TestAddonLuaPrices(t *testing.T) {
+	d := PlanAddon(nil, addonTestHouses, 0.2, DefaultAddonParams(), berlinAt(1))
+	d.Prices = map[int64]map[int64]AddonPrice{7: {116: {Ask: 500, Usual: 500, Few: true}, 113: {Ask: 2000, Cheapest: 2000, Usual: 2390}}}
+	want := "},\nprices={\n[7]={[113]={p=2000,c=2000,u=2390},[116]={p=500,u=500,f=1}},\n},\nminprofit="
+	if lua := string(d.Lua()); !strings.Contains(lua, want) {
+		t.Errorf("Lua\n%s\nlacks\n%s", lua, want)
+	}
+}
+
+func TestAddonSellOn(t *testing.T) {
+	d := &AddonData{Items: map[int64]AddonItem{1: {Best: 116}, 2: {Best: 116}},
+		Prices: map[int64]map[int64]AddonPrice{1: {113: {Ask: 5}, 116: {Ask: 9}}, 2: {116: {Ask: 9}}, 3: {116: {Ask: 9}}}}
+	d.SellOn(113, map[int64]bool{1: true, 3: true})
+	if d.Items[1].Best != 113 || len(d.Prices[1]) != 1 || d.Prices[1][113].Ask != 5 {
+		t.Errorf("crafted: %+v %+v", d.Items[1], d.Prices[1])
+	}
+	if _, ok := d.Prices[3]; ok {
+		t.Errorf("crafted, priced only on Blackwater: %+v", d.Prices[3])
+	}
+	if d.Items[2].Best != 116 || d.Prices[2][116].Ask != 9 {
+		t.Errorf("not crafted, must not change: %+v %+v", d.Items[2], d.Prices[2])
+	}
+}
+
+func TestAddonStatsUsual(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ahc.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	now := time.Now().Truncate(time.Hour)
+	at := func(h int) int64 { return now.Add(-time.Duration(h) * time.Hour).Unix() }
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := st.DB.ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, h := range []int64{113, 116} {
+		st.UpsertHouse(ctx, h, "House", "x")
+		exec(`INSERT INTO snapshot (id, house_id, kind, fetched_at, body_sha256) VALUES (?,?,'gear',?,?)`, h, h, at(1), fmt.Sprint(h))
+	}
+	// Item 9 sold plain; 10 through partial buys; 11 is plain on Horde but suffixed on Blackwater.
+	exec(`INSERT INTO item_snapshot (snapshot_id, item_id, variant, listed_qty, n_auctions, min_unit) VALUES
+		(113,9,'',1,1,400), (113,10,'',1,1,400), (113,11,'',1,1,400), (116,11,'owl',1,1,400)`)
+	for i, a := range []struct {
+		h       int
+		price   int64
+		outcome string
+	}{{2, 100, "sold"}, {72, 300, "sold"}, {72, 300, "sold"}, {2, 900, "expired_or_sold"}, {15 * 24, 5000, "sold"}} {
+		exec(`INSERT INTO auction (house_id, kind, auction_id, item_id, variant, unit_price, qty_first, qty_last, first_seen, last_seen, closed_at, outcome)
+			VALUES (113,'gear',?,9,'',?,1,1,?,?,?,?)`, 100+i, a.price, at(a.h+1), at(a.h), at(a.h), a.outcome)
+	}
+	for _, p := range []int64{50, 60, 70} {
+		exec(`INSERT INTO sale_event (house_id, kind, auction_id, item_id, variant, ts, outcome, units, unit_price) VALUES (113,'commodity',1,10,'',?,'partial',5,?)`, at(3), p)
+	}
+	stats, err := LoadAddonStats(ctx, st, addonTestHouses, 14, 0.25, now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[[2]int64]AddonStats{}
+	for _, s := range stats {
+		got[[2]int64{s.Item, s.House}] = s
+	}
+	if s := got[[2]int64{9, 113}]; s.Usual != (Usual{300, 3, "7d", false}) || !s.Plain || s.ScanAt != at(1) {
+		t.Errorf("item 9: %+v", s)
+	}
+	if s := got[[2]int64{10, 113}]; s.Usual != (Usual{60, 3, "24h", false}) {
+		t.Errorf("partial buys: %+v", s.Usual)
+	}
+	if got[[2]int64{11, 113}].Plain || got[[2]int64{11, 116}].Plain {
+		t.Error("item 11 comes in suffixes: not plain on either house")
 	}
 }

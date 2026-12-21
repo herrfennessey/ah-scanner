@@ -330,6 +330,19 @@ func Reagents() map[int64]bool {
 	return out
 }
 
+// Products is every catalogued product that can be sold (not bind on pickup).
+func Products() map[int64]bool {
+	out := map[int64]bool{}
+	for _, p := range All() {
+		for _, r := range p.Recipes {
+			if !r.BoP {
+				out[r.Item] = true
+			}
+		}
+	}
+	return out
+}
+
 // ApplyTiming attaches each recipe's craft signal to its row. A cheap batch ("craft") must also
 // clear o.Target per craft at its batch cost (cost ÷ crafts) on its best house, priced at what
 // buyers paid there; otherwise, or with no buyers' price to go by, it is "noprofit".

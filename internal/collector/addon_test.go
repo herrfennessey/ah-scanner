@@ -24,7 +24,16 @@ func TestRefreshAddonStoresLua(t *testing.T) {
 	defer st.Close()
 	ctx := context.Background()
 	st.UpsertHouse(ctx, 113, "Horde Auction House", "horde")
+	st.UpsertHouse(ctx, 116, "Blackwater Auction House", "blackwater")
 	st.SetItem(ctx, store.Item{ID: 8170, Name: "Rugged Leather", SellPrice: 500})
+	// Rugged Armor Kit (15564) is crafted, Black Lotus isn't: both listed on both houses.
+	for i, h := range []int64{113, 116} {
+		sn := store.Snapshot{HouseID: h, Kind: listing.Gear, FetchedAt: time.Now().Add(-time.Hour).Unix(), SHA256: fmt.Sprint("g", i)}
+		if _, err := st.ApplySnapshot(ctx, sn, []listing.Listing{{AuctionID: 50, ItemID: 15564, Quantity: 1, UnitPrice: 700, TimeLeft: listing.VeryLong},
+			{AuctionID: 51, ItemID: 13468, Quantity: 1, UnitPrice: 900, TimeLeft: listing.VeryLong}}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	t0 := time.Now().Add(-24 * time.Hour).Unix()
 	for i := 0; i < 24; i++ {
 		l := []listing.Listing{{AuctionID: 1, ItemID: 8170, Quantity: int64(200 - 3*i), UnitPrice: 1800, TimeLeft: listing.VeryLong}}
@@ -34,7 +43,7 @@ func TestRefreshAddonStoresLua(t *testing.T) {
 		}
 	}
 	c := &Collector{Cfg: config.Default(), Store: st, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Houses: []House{{ID: 113, Faction: "horde", Cut: 0.05}}}
+		Houses: []House{{ID: 113, Faction: "horde", Cut: 0.05}, {ID: 116, Faction: "blackwater", Cut: 0.15}}}
 	if err := c.RefreshAddon(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -44,6 +53,12 @@ func TestRefreshAddonStoresLua(t *testing.T) {
 	}
 	if !bytes.HasPrefix(b, []byte("AHC_DATA = {")) || !bytes.Contains(b, []byte("[8170]={best=113")) {
 		t.Fatalf("addon cache = %q", b)
+	}
+	// Crafted products are only ever sold on Horde.
+	for _, want := range []string{"\n[15564]={[113]={p=700,c=700}},\n", "\n[13468]={[113]={p=900,c=900},[116]={p=900,c=900}},\n"} {
+		if !bytes.Contains(b, []byte(want)) {
+			t.Errorf("addon file lacks %q:\n%s", want, b)
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/herrfennessey/ah-scanner/internal/profession"
 	"github.com/herrfennessey/ah-scanner/internal/report"
 )
 
@@ -24,6 +25,9 @@ func (c *Collector) RefreshAddon(ctx context.Context, deals *report.FlipInputs) 
 		return fmt.Errorf("addon data: %w", err)
 	}
 	d.Crafts = AddonCrafts(c.crafts, at)
+	if h := c.SupplyHouse(); h != 0 {
+		d.SellOn(h, profession.Products()) // crafts hardly ever sell on Blackwater
+	}
 	b := d.Lua()
 	if err := c.Store.SaveAddonCache(ctx, d.Generated, b); err != nil {
 		return fmt.Errorf("addon cache: %w", err)
