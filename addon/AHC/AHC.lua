@@ -58,7 +58,7 @@ local function hasLine(tip, prefix)
   return false
 end
 
-local SELL_PREFIXES = {"AHC: Sell", "AHC: Hold", "AHC: List at"}
+local SELL_PREFIXES = {"AHC: Sell", "AHC: Hold", "AHC: List at", "AHC: Vendor it"}
 local function hasSellLine(tip)
   for _, p in ipairs(SELL_PREFIXES) do
     if hasLine(tip, p) then return true end

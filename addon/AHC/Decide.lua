@@ -50,7 +50,8 @@ end
 
 -- AHC.Price returns what to list an item at on a house and that house, or nil. With no house given:
 -- Horde if it's priced there, else Blackwater. The entry is {p = list price, c = cheapest listing,
--- u = what buyers usually pay, f = 1 when that's only a purchase or two}, worked out on the NUC.
+-- u = what buyers usually pay, f = 1 when that's only a purchase or two, v = what a vendor pays when
+-- that beats the list price after the cut}, worked out on the NUC.
 function AHC.Price(data, itemID, now, house)
   if type(data) ~= "table" or type(data.prices) ~= "table" then return nil end
   if not data.generated or now - data.generated > STALE then return nil end
@@ -83,6 +84,9 @@ end
 -- AHC.Line is the tooltip text for a decision and a list price (AHC.Price's entry), either of them
 -- nil when unknown, or nil without both. fmt(t) formats a time as "HH:MM".
 function AHC.Line(verdict, untilT, house, fmt, price)
+  if price and price.v and verdict ~= "hold" then
+    return ("AHC: Vendor it for %s (list price only %s)"):format(AHC.Money(price.v), AHC.Money(price.p))
+  end
   if not verdict then
     if not price then return nil end
     return "AHC: List at " .. AHC.Money(price.p) .. (house == 116 and " on Blackwater" or "") .. priceReason(price)

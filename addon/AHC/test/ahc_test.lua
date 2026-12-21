@@ -84,6 +84,15 @@ tip = tooltip()
 pcall(hooked, tip, {"13468"}, lotus)
 eq("price only, not in bags: no line", #tip.lines, 0)
 
+-- A refresh adds no second line when a vendor pays more either.
+count = 1
+AHC_DATA.prices[13468][113].v = 9990000
+tip = tooltip()
+pcall(hooked, tip, {"13468"}, lotus)
+pcall(hooked, tip, {"13468"}, lotus)
+eq("vendor line once", #tip.lines, 1)
+eq("vendor line", tip.lines[1], "AHC: Vendor it for 999g (list price only 239g)")
+
 -- A soulbound item can't be listed.
 count = 1
 ITEM_SOULBOUND = "Soulbound"

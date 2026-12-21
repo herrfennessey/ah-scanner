@@ -336,6 +336,22 @@ func TestAddonPrices(t *testing.T) {
 	}
 }
 
+// A price that nets less than a vendor pays is no reason to list it.
+func TestAddonPricesUnderVendor(t *testing.T) {
+	now := berlinAt(1)
+	s := addonPriceStats(1, 113, now) // 2000 nets 1900 after the 5% cut
+	s.SellPrice = 1901
+	even := addonPriceStats(2, 113, now)
+	even.SellPrice = 1900
+	d := PlanAddon([]AddonStats{s, even}, addonTestHouses, 0.2, DefaultAddonParams(), now)
+	if d.Prices[1][113].Vendor != 1901 || d.Prices[2][113].Vendor != 0 {
+		t.Errorf("%+v", d.Prices)
+	}
+	if lua := string(d.Lua()); !strings.Contains(lua, "[1]={[113]={p=2000,c=2000,u=2390,v=1901}},\n") {
+		t.Errorf("no vendor price in\n%s", lua)
+	}
+}
+
 // Too few sales for sell/hold advice is still enough for a price.
 func TestAddonPricesThinItem(t *testing.T) {
 	now := berlinAt(1)

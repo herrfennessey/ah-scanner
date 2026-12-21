@@ -434,7 +434,9 @@ Professions page knows how to craft: crafts hardly ever sell there).
   confirmed sold at that price, 26% at 5–50% over, 10% at more than double). That's the median paid
   over 24 h (3+ purchases), else 7 days (3+), else 14 days (`few sales` under 3). An item too thin
   for sell/hold advice gets just the price, `AHC: List at …`. No price for random-suffix items (one
-  id covers them all) or soulbound ones. The prices are the last sync's, not live.
+  id covers them all) or soulbound ones. When a vendor pays more than the list price after the cut, it
+  says `AHC: Vendor it for 2g50s (list price only 50s44c)` instead. The prices are the last sync's,
+  not live.
 - **Only on items you hold**, and no line when the file is more than 6 hours old.
 - **When to craft.** A product with a craft signal (Professions page, **Craft**) gets a second line
   on any of its tooltips, in your bags or not, e.g. in the profession window:

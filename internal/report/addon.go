@@ -337,10 +337,12 @@ type AddonData struct {
 }
 
 // AddonPrice is what to list one unit at on a house (AskPrice) and why: the cheapest listing and
-// what buyers usually pay, 0 when there is none. Few: only one or two purchases to go by.
+// what buyers usually pay, 0 when there is none. Few: only one or two purchases to go by. Vendor:
+// what a vendor pays, set only when that beats selling at Ask after the cut.
 type AddonPrice struct {
 	Ask, Cheapest, Usual int64
 	Few                  bool
+	Vendor               int64
 }
 
 // addonFresh is how old a house's newest scan may be for its prices to go in the file: a stalled
@@ -404,7 +406,11 @@ func PlanAddon(stats []AddonStats, houses []FlipHouse, depositRate float64, p Ad
 			if d.Prices[s.Item] == nil {
 				d.Prices[s.Item] = map[int64]AddonPrice{}
 			}
-			d.Prices[s.Item][s.House] = AddonPrice{Ask: ask, Cheapest: s.Floor, Usual: s.Usual.Price, Few: s.Usual.Few}
+			ap := AddonPrice{Ask: ask, Cheapest: s.Floor, Usual: s.Usual.Price, Few: s.Usual.Few}
+			if float64(ask)*(1-h.Cut) < float64(s.SellPrice) {
+				ap.Vendor = s.SellPrice
+			}
+			d.Prices[s.Item][s.House] = ap
 		}
 		if s.SaleEvents < p.MinEvents {
 			continue
@@ -504,6 +510,9 @@ func (d *AddonData) Lua() []byte {
 			}
 			if x.Few {
 				b.WriteString(",f=1")
+			}
+			if x.Vendor > 0 {
+				fmt.Fprintf(&b, ",v=%d", x.Vendor)
 			}
 			b.WriteByte('}')
 		}

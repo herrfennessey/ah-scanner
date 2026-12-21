@@ -21,6 +21,10 @@ eq("blackwater, few sales", AHC.Line("sell", nil, 116, fmt, {p = 500, u = 500, f
 eq("price only", AHC.Line(nil, nil, 113, fmt, {p = 500, u = 500}), "AHC: List at 5s (none listed; buyers usually pay this)")
 eq("price only, blackwater", AHC.Line(nil, nil, 116, fmt, {p = 500, u = 500}), "AHC: List at 5s on Blackwater (none listed; buyers usually pay this)")
 eq("hold", AHC.Line("hold", 1, 113, fmt, {p = 49900, c = 49900}), "AHC: Hold until 15:00 (list price now 4g99s)")
+local cheap = {p = 5044, c = 5044, u = 5540, v = 25000}
+eq("vendor pays more: sell", AHC.Line("sell", nil, 113, fmt, cheap), "AHC: Vendor it for 2g50s (list price only 50s44c)")
+eq("vendor pays more: price only", AHC.Line(nil, nil, 113, fmt, cheap), "AHC: Vendor it for 2g50s (list price only 50s44c)")
+eq("vendor pays more now, but hold", AHC.Line("hold", 1, 113, fmt, cheap), "AHC: Hold until 15:00 (list price now 50s44c)")
 eq("no price", AHC.Line("sell", nil, 113, fmt, nil), "AHC: Sell")
 eq("nothing at all", AHC.Line(nil, nil, nil, fmt, nil), nil)
 
