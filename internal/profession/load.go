@@ -12,8 +12,11 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
-// volumeDays is the window volume and purchases are read over.
-const volumeDays = 7
+// volumeDays is the window volume is averaged over, saleDays the one purchases are read over.
+const (
+	volumeDays = 7
+	saleDays   = 14
+)
 
 // Load reads what Rows needs for p in a few bulk queries: the order book of every reagent on the
 // materials house (Horde), and on each house in houses the product's purchases, open listings,
@@ -94,7 +97,7 @@ func Load(ctx context.Context, db *sql.DB, p Profession, mats int64, houses []Ho
 func loadHouse(ctx context.Context, db *sql.DB, h HouseInfo, productSet map[int64]bool, products string, end int64, now time.Time) (map[int64]*ProductHouse, map[int64]bool, HouseInfo, error) {
 	got := map[int64]*ProductHouse{}
 	variable := map[int64]bool{}
-	since := end - volumeDays*86400
+	since := end - saleDays*86400
 	ph := func(item int64) *ProductHouse {
 		if got[item] == nil {
 			got[item] = &ProductHouse{}
@@ -136,17 +139,17 @@ func loadHouse(ctx context.Context, db *sql.DB, h HouseInfo, productSet map[int6
 
 	// Purchases as the tracker classified them: partial commodity buys and closures it called
 	// sold, as the flip evidence reads them.
-	if err := each(ctx, db, `SELECT item_id, unit_price, ts>?, COUNT(*), SUM(units) FROM (
+	if err := each(ctx, db, `SELECT item_id, unit_price, CASE WHEN ts>? THEN 1 WHEN ts>? THEN 7 ELSE 14 END, COUNT(*), SUM(units) FROM (
 			SELECT item_id, ts, units, unit_price FROM sale_event
 				WHERE house_id=? AND ts>? AND ts<=? AND outcome='partial' AND variant='' AND item_id IN (SELECT value FROM json_each(?))
 			UNION ALL
 			SELECT item_id, closed_at, qty_last, unit_price FROM auction
 				WHERE house_id=? AND closed_at>? AND closed_at<=? AND outcome='sold' AND variant='' AND item_id IN (SELECT value FROM json_each(?)))
 		WHERE unit_price>0 AND units>0 GROUP BY 1, 2, 3`,
-		[]any{end - 86400, h.ID, since, end, products, h.ID, since, end, products}, func(r *sql.Rows) error {
+		[]any{end - 86400, end - 7*86400, h.ID, since, end, products, h.ID, since, end, products}, func(r *sql.Rows) error {
 			var id int64
 			var s Sale
-			if err := r.Scan(&id, &s.Price, &s.Recent, &s.N, &s.Units); err != nil {
+			if err := r.Scan(&id, &s.Price, &s.Days, &s.N, &s.Units); err != nil {
 				return err
 			}
 			x := ph(id)

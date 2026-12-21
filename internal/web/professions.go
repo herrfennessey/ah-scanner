@@ -14,13 +14,15 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
-// maxTarget bounds the target profit (100,000g), far above any craft and far below overflow.
-const maxTarget = 1_000_000_000
+// maxMinProfit bounds the minimum profit (100,000g), far above any craft and far below overflow.
+const maxMinProfit = 1_000_000_000
 
 type professionInfo struct {
 	Key     string `json:"key"`
 	Name    string `json:"name"`
 	Recipes int    `json:"recipes"`
+	// MinProfit is the default minimum profit per craft, in copper.
+	MinProfit int64 `json:"min_profit"`
 }
 
 type professionView struct {
@@ -31,21 +33,22 @@ type professionView struct {
 	Houses       []profession.HouseInfo    `json:"houses"`
 	DepositHours int                       `json:"deposit_hours"`
 	DepositRate  float64                   `json:"deposit_rate"` // of vendor price, before the house multiplier
-	Target       int64                     `json:"target"`
+	Min          int64                     `json:"min"`          // profit a craft must make, copper
+	Recovery     profession.Odds           `json:"recovery"`     // how often a dipped price came back
 	AsOf         int64                     `json:"as_of"`
 	Rows         []profession.Row          `json:"rows"`
 	Items        map[int64]supply.ItemInfo `json:"items"`
 }
 
 // apiProfessions lists the professions with a catalogue, or prices one (?prof=leatherworking,
-// optional &target= in copper).
+// optional &min= profit per craft, in copper).
 func (s *Server) apiProfessions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	key := r.URL.Query().Get("prof")
 	if key == "" {
 		var out []professionInfo
 		for _, p := range profession.All() {
-			out = append(out, professionInfo{p.Key, p.Name, len(p.Recipes)})
+			out = append(out, professionInfo{p.Key, p.Name, len(p.Recipes), profession.DefaultMinProfit(p.Key)})
 		}
 		writeJSON(w, out)
 		return
@@ -55,14 +58,14 @@ func (s *Server) apiProfessions(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, errUnknown("profession", key))
 		return
 	}
-	target := int64(profession.DefaultTarget)
-	if t := r.URL.Query().Get("target"); t != "" {
+	least := profession.DefaultMinProfit(p.Key)
+	if t := r.URL.Query().Get("min"); t != "" {
 		v, err := strconv.ParseInt(t, 10, 64)
-		if err != nil || v < 0 || v > maxTarget {
-			fail(w, 400, errUnknown("target", t))
+		if err != nil || v < 0 || v > maxMinProfit {
+			fail(w, 400, errUnknown("min", t))
 			return
 		}
-		target = v
+		least = v
 	}
 	mats, err := s.houseByName(ctx, "horde")
 	if err != nil {
@@ -103,18 +106,18 @@ func (s *Server) apiProfessions(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	o := profession.Opts{Houses: houses, DepositRate: s.Cfg.DepositRate, Target: target}
+	o := profession.Opts{Houses: houses, DepositRate: s.Cfg.DepositRate, MinProfit: least}
 	rows := profession.Rows(p, m, o)
 	profession.ApplyTiming(rows, tm, o)
 	writeJSON(w, professionView{
 		Profession: p.Key, Name: p.Name, ClientBuild: profession.ClientBuild, APIBuild: profession.APIBuild,
-		Houses: houses, DepositHours: 8, DepositRate: s.Cfg.DepositRate, Target: target, AsOf: newest,
+		Houses: houses, DepositHours: 8, DepositRate: s.Cfg.DepositRate, Min: least, Recovery: profession.RecoveryOdds(p.Key), AsOf: newest,
 		Rows: rows, Items: m.Info,
 	})
 }
 
 // profCached is a profession's loaded market as of one scan. Loading reads a week of purchases on
-// every house (seconds on production data); pricing it (Rows) is instant, so a new target re-prices
+// every house (seconds on production data); pricing it (Rows) is instant, so a new minimum re-prices
 // from the cache.
 type profCached struct {
 	gen    int64 // MAX(snapshot.id) it was loaded at

@@ -392,8 +392,8 @@ func TestProfessionsAPI(t *testing.T) {
 	}
 	var list []professionInfo
 	// Leatherworking first: the page picks it by default.
-	if c := get("/api/professions", &list); c != 200 || len(list) != 2 || list[0].Key != "leatherworking" || list[0].Recipes < 500 ||
-		list[1].Key != "cooking" || list[1].Recipes < 50 {
+	if c := get("/api/professions", &list); c != 200 || len(list) != 2 || list[0].Key != "leatherworking" || list[0].Recipes < 500 || list[0].MinProfit != 10000 ||
+		list[1].Key != "cooking" || list[1].Recipes < 50 || list[1].MinProfit != 500 {
 		t.Fatalf("%d %+v", c, list)
 	}
 	var v struct {
@@ -412,23 +412,27 @@ func TestProfessionsAPI(t *testing.T) {
 				Median int64  `json:"median"`
 			} `json:"timing"`
 		} `json:"rows"`
-		Target int64 `json:"target"`
+		Min      int64 `json:"min"`
+		Recovery struct {
+			Text string `json:"text"`
+		} `json:"recovery"`
 	}
-	if c := get("/api/professions?prof=leatherworking&target=100", &v); c != 200 {
+	if c := get("/api/professions?prof=leatherworking&min=100", &v); c != 200 {
 		t.Fatalf("status %d", c)
 	}
-	if len(v.Rows) != list[0].Recipes || len(v.Houses) != 2 || v.Houses[0].ID != 113 || v.Houses[1].ID != 116 || v.Target != 100 {
-		t.Fatalf("houses %+v target %d rows %d", v.Houses, v.Target, len(v.Rows))
+	if len(v.Rows) != list[0].Recipes || len(v.Houses) != 2 || v.Houses[0].ID != 113 || v.Houses[1].ID != 116 || v.Min != 100 || v.Recovery.Text != "about 1 in 3" {
+		t.Fatalf("houses %+v min %d rows %d", v.Houses, v.Min, len(v.Rows))
 	}
 	if s := v.Rows[0].Houses[0].State; s != "no_data" {
 		t.Errorf("empty fixture should price nothing, got %s", s)
 	}
 	var cook struct {
+		Min  int64 `json:"min"`
 		Rows []struct {
 			Item int64 `json:"item"`
 		} `json:"rows"`
 	}
-	if c := get("/api/professions?prof=cooking", &cook); c != 200 || len(cook.Rows) != list[1].Recipes {
+	if c := get("/api/professions?prof=cooking", &cook); c != 200 || len(cook.Rows) != list[1].Recipes || cook.Min != 500 {
 		t.Fatalf("cooking: status %d, %d rows, want %d", c, len(cook.Rows), list[1].Recipes)
 	}
 	timed := 0
@@ -447,11 +451,11 @@ func TestProfessionsAPI(t *testing.T) {
 	if c := get("/api/professions?prof=nope", nil); c != 404 {
 		t.Errorf("unknown profession: %d", c)
 	}
-	if c := get("/api/professions?prof=leatherworking&target=9223372036854775807", nil); c != 400 {
-		t.Errorf("huge target: %d", c)
+	if c := get("/api/professions?prof=leatherworking&min=9223372036854775807", nil); c != 400 {
+		t.Errorf("huge minimum: %d", c)
 	}
-	if c := get("/api/professions?prof=leatherworking&target=x", nil); c != 400 {
-		t.Errorf("bad target: %d", c)
+	if c := get("/api/professions?prof=leatherworking&min=x", nil); c != 400 {
+		t.Errorf("bad minimum: %d", c)
 	}
 }
 

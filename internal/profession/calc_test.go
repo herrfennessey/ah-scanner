@@ -35,50 +35,51 @@ func row(t *testing.T, p Profession, m *Market, o Opts) (Row, HouseRow) {
 	return rs[0], rs[0].Houses[0]
 }
 
-func opts() Opts { return Opts{Houses: []HouseInfo{horde}, DepositRate: 0.2, Target: 5000} }
+func opts() Opts { return Opts{Houses: []HouseInfo{horde}, DepositRate: 0.2, MinProfit: 300} }
 
 func TestRowPriced(t *testing.T) {
 	ph := &ProductHouse{Seen: true, Closures: 4, BlankLo: 4, SoldLo: 4, SoldEst: 6, SoldHi: 9,
-		Sales:  []Sale{{Price: 2000, Units: 1, N: 1, Recent: true}, {Price: 2100, Units: 1, N: 1, Recent: true}, {Price: 2200, Units: 1, N: 1, Recent: true}, {Price: 9000, Units: 1, N: 1, Recent: true}},
+		Sales:  []Sale{{Price: 2000, Units: 1, N: 1, Days: 1}, {Price: 2100, Units: 1, N: 1, Days: 1}, {Price: 2200, Units: 1, N: 1, Days: 1}, {Price: 9000, Units: 1, N: 1, Days: 1}},
 		Listed: []supply.Level{{P: 1900, Q: 2}, {P: 2500, Q: 3}, {P: 7000, Q: 1}}}
 	r, h := row(t, oneRecipe(1), market(ph), opts())
 	// 10×100 + 4×120 for the first reagent, walked through the book, plus 50.
 	if !r.CostOK || r.Cost != 1530 {
 		t.Fatalf("cost %d ok %v", r.Cost, r.CostOK)
 	}
-	if h.State != "priced" || h.List != 2200 || h.Samples != 4 || h.Window != "24h" {
+	if h.State != "priced" || h.Usual != 2200 || h.Samples != 4 || h.Window != "24h" {
 		t.Fatalf("list %+v", h)
 	}
-	if !h.HasProfit || h.Profit != 560 || h.Deposit != 100 || h.ProfitFailed != 460 { // 20c deposit, raised to the 1s minimum
+	// Listed from 1900, so that's the price: 1900 × 0.95 − 1530.
+	if !h.HasProfit || h.Ask != 1900 || h.Profit != 275 || h.Deposit != 100 || h.ProfitFailed != 175 { // 20c deposit, raised to the 1s minimum
 		t.Errorf("profit %+v", h)
 	}
-	if h.BreakEven != 1611 || h.TargetPrice != 6874 || h.SoldAtTarget24h != 1 || h.SoldAtTarget7d != 1 || h.ListedAtTarget != 5 {
-		t.Errorf("target %+v", h)
+	if h.BreakEven != 1611 {
+		t.Errorf("break-even %+v", h)
 	}
 	if h.Floor != 1900 || h.UnitsAtOrBelow != 2 {
 		t.Errorf("competition %+v", h)
 	}
-	if h.ROI < 0.366 || h.ROI > 0.367 {
+	if h.ROI < 0.179 || h.ROI > 0.180 {
 		t.Errorf("roi %v", h.ROI)
 	}
 }
 
 func TestRowWindowFallback(t *testing.T) {
 	ph := &ProductHouse{Seen: true, Closures: 5, BlankLo: 1, SoldLo: 1,
-		Sales: []Sale{{Price: 2000, Units: 1, N: 1, Recent: true}, {Price: 2000, Units: 1, N: 1, Recent: true}, {Price: 3000, Units: 1, N: 1, Recent: false}, {Price: 3000, Units: 1, N: 1, Recent: false}, {Price: 3000, Units: 1, N: 1, Recent: false}}}
+		Sales: []Sale{{Price: 2000, Units: 1, N: 1, Days: 1}, {Price: 2000, Units: 1, N: 1, Days: 1}, {Price: 3000, Units: 1, N: 1, Days: 7}, {Price: 3000, Units: 1, N: 1, Days: 7}, {Price: 3000, Units: 1, N: 1, Days: 7}}}
 	_, h := row(t, oneRecipe(1), market(ph), opts())
-	if h.Window != "7d" || h.Samples != 5 || h.List != 3000 {
+	if h.Window != "7d" || h.Samples != 5 || h.Usual != 3000 {
 		t.Errorf("%+v", h)
 	}
 	ph.Sales = ph.Sales[:2]
 	_, h = row(t, oneRecipe(1), market(ph), opts())
-	if h.State != "thin" || h.List != 0 || h.HasProfit {
+	if h.State != "priced" || h.Usual != 2000 || h.Window != "14d" || !h.Few || !h.HasProfit {
 		t.Errorf("two sales: %+v", h)
 	}
 }
 
 func TestRowMaterialShort(t *testing.T) {
-	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 2000, Units: 1, N: 1, Recent: true}, {Price: 2000, Units: 1, N: 1, Recent: true}, {Price: 2000, Units: 1, N: 1, Recent: true}}}
+	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 2000, Units: 1, N: 1, Days: 1}, {Price: 2000, Units: 1, N: 1, Days: 1}, {Price: 2000, Units: 1, N: 1, Days: 1}}}
 	m := market(ph)
 	m.Mats[1] = []supply.Level{{P: 100, Q: 5}}
 	r, h := row(t, oneRecipe(1), m, opts())
@@ -95,7 +96,7 @@ func TestRowMaterialShort(t *testing.T) {
 }
 
 func TestRowMultiOutput(t *testing.T) {
-	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}}}
+	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 1000, Units: 1, N: 1, Days: 1}, {Price: 1000, Units: 1, N: 1, Days: 1}, {Price: 1000, Units: 1, N: 1, Days: 1}}}
 	m := market(ph)
 	m.Mats = map[int64][]supply.Level{1: {{P: 50, Q: 100}}, 2: {{P: 300, Q: 1}}} // 14×50 + 300 = 1000
 	_, h := row(t, oneRecipe(2), m, opts())
@@ -107,7 +108,7 @@ func TestRowMultiOutput(t *testing.T) {
 
 func TestRowVariable(t *testing.T) {
 	ph := &ProductHouse{Seen: true, SoldLo: 5, Variants: map[string]float64{"x": 5},
-		Sales: []Sale{{Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}}}
+		Sales: []Sale{{Price: 1000, Units: 1, N: 1, Days: 1}, {Price: 1000, Units: 1, N: 1, Days: 1}, {Price: 1000, Units: 1, N: 1, Days: 1}}}
 	_, h := row(t, oneRecipe(1), market(ph), opts())
 	if h.State != "variable" || h.HasProfit || h.SoldLo != 5 || h.Variants["x"] != 5 {
 		t.Errorf("%+v", h)
@@ -118,7 +119,7 @@ func TestRowVariable(t *testing.T) {
 // BoP with no market at all.
 func TestRowCatalogueFacts(t *testing.T) {
 	ph := &ProductHouse{Seen: true, BlankLo: 3,
-		Sales: []Sale{{Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}, {Price: 1000, Units: 1, N: 1, Recent: true}}}
+		Sales: []Sale{{Price: 1000, Units: 1, N: 1, Days: 1}, {Price: 1000, Units: 1, N: 1, Days: 1}, {Price: 1000, Units: 1, N: 1, Days: 1}}}
 	m := market(ph)
 	m.Variable = map[int64]bool{900: true}
 	if _, h := row(t, oneRecipe(1), m, opts()); h.State != "variable" || h.HasProfit {
@@ -156,7 +157,7 @@ func TestRowStates(t *testing.T) {
 }
 
 func TestBlackwaterDeposit(t *testing.T) {
-	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 3000, Units: 1, N: 1, Recent: true}, {Price: 3000, Units: 1, N: 1, Recent: true}, {Price: 3000, Units: 1, N: 1, Recent: true}}}
+	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 3000, Units: 1, N: 1, Days: 1}, {Price: 3000, Units: 1, N: 1, Days: 1}, {Price: 3000, Units: 1, N: 1, Days: 1}}}
 	m := market(ph)
 	m.Products[900] = map[int64]*ProductHouse{116: ph}
 	o := opts()
@@ -169,9 +170,85 @@ func TestBlackwaterDeposit(t *testing.T) {
 
 func TestMedianCountsPurchases(t *testing.T) {
 	// One purchase at 2000 and three at 3000: the middle purchase paid 3000, whatever the units.
-	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 2000, Units: 50, N: 1, Recent: true}, {Price: 3000, Units: 3, N: 3, Recent: true}}}
+	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 2000, Units: 50, N: 1, Days: 1}, {Price: 3000, Units: 3, N: 3, Days: 1}}}
 	_, h := row(t, oneRecipe(1), market(ph), opts())
-	if h.List != 3000 || h.Samples != 4 || h.Window != "24h" {
+	if h.Usual != 3000 || h.Samples != 4 || h.Window != "24h" {
 		t.Errorf("%+v", h)
+	}
+}
+
+// paidAt is a house where three buyers paid price in the last day (0 = none), with one listing at
+// listed (0 = none).
+func paidAt(price, listed int64) *ProductHouse {
+	ph := &ProductHouse{Seen: true}
+	if price > 0 {
+		ph.Sales = []Sale{{Price: price, Units: 3, N: 3, Days: 1}}
+	}
+	if listed > 0 {
+		ph.Listed = []supply.Level{{P: listed, Q: 1}}
+	}
+	return ph
+}
+
+// Materials cost 1530, the cut is 5% and a craft must make 300.
+func TestVerdict(t *testing.T) {
+	for name, c := range map[string]struct {
+		usual, listed int64
+		ask, profit   int64
+		recover       int64 // 0 = not dipped
+		want          string
+	}{
+		"profit now":                 {2200, 2000, 2000, 370, 0, "craft"},
+		"only after a recovery":      {2200, 1700, 1700, 85, 560, "hold"},
+		"under the minimum, no dip":  {2000, 1900, 1900, 275, 0, "no"},
+		"dipped, still not enough":   {1900, 1600, 1600, -10, 275, "no"},
+		"dipped, but profitable now": {3000, 2000, 2000, 370, 1320, "craft"},
+		"nobody pays the listing":    {2000, 5000, 2200, 560, 0, "craft"},
+		"none listed":                {2000, 0, 2000, 370, 0, "craft"},
+	} {
+		r, h := row(t, oneRecipe(1), market(paidAt(c.usual, c.listed)), opts())
+		if h.Ask != c.ask || h.Profit != c.profit || h.RecoverProfit != c.recover || h.Dipped != (c.recover != 0) || r.Verdict != c.want {
+			t.Errorf("%s: verdict %q, %+v", name, r.Verdict, h)
+		}
+	}
+}
+
+// A listing nobody has bought at is no reason to craft.
+func TestVerdictNoSales(t *testing.T) {
+	r, h := row(t, oneRecipe(1), market(paidAt(0, 9000)), opts())
+	if h.HasProfit || r.Verdict != "" {
+		t.Errorf("verdict %q, %+v", r.Verdict, h)
+	}
+}
+
+func TestVerdictIgnoresBlackwater(t *testing.T) {
+	m := market(paidAt(1700, 1700))
+	m.Products[900][116] = paidAt(9000, 9000)
+	o := opts()
+	o.Houses = append(o.Houses, HouseInfo{ID: 116, Cut: 0.15, DepositMult: 5})
+	if r := Rows(oneRecipe(1), m, o)[0]; r.Verdict != "no" || r.Houses[1].Profit != 9000*85/100-1530 {
+		t.Errorf("verdict %q, %+v", r.Verdict, r.Houses)
+	}
+}
+
+// A direct material nobody lists (the Rugged Armor Kit inside a Mystic one) is crafted instead.
+func TestCostCraftsUnlistedMaterial(t *testing.T) {
+	p := oneRecipe(1)
+	p.Recipes = append(p.Recipes, Recipe{Item: 1, Per: 1, Reagents: []Reagent{{Item: 3, Qty: 2}}})
+	m := market(paidAt(3000, 0))
+	delete(m.Mats, 1)
+	m.Mats[3] = []supply.Level{{P: 40, Q: 100}}
+	r := Rows(p, m, opts())[0]
+	if !r.CostOK || !r.CostCrafts || r.Cost != 14*2*40+50 || r.Verdict != "craft" || r.Mats[0].OK {
+		t.Errorf("%+v", r)
+	}
+	if bought := Rows(p, market(paidAt(3000, 0)), opts())[0]; bought.CostCrafts || bought.Cost != 1530 {
+		t.Errorf("all listed: %+v", bought)
+	}
+}
+
+func TestDefaultMinProfit(t *testing.T) {
+	if DefaultMinProfit("leatherworking") != 10000 || DefaultMinProfit("cooking") != 500 {
+		t.Error("1g a craft; 5s for cooking")
 	}
 }

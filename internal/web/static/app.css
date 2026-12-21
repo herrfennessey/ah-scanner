@@ -593,6 +593,7 @@ table.prof .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--
 /* hiding a recipe by hand */
 table.prof .prof-hide { font-size: 12px; color: var(--muted); margin-left: 6px; }
 table.prof .prof-hide:hover, table.prof .prof-hide:focus-visible { color: var(--gold-hi); }
+table.prof .prof-odds { display: block; }
 table.prof tr.prof-off > td { opacity: .55; }
 /* the trainer window's colours, from "my skill" */
 tr.sk-orange td:first-child { box-shadow: inset 3px 0 0 #ff8040; }

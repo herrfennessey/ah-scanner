@@ -344,7 +344,7 @@ func Products() map[int64]bool {
 }
 
 // ApplyTiming attaches each recipe's craft signal to its row. A cheap batch ("craft") must also
-// clear o.Target per craft at its batch cost (cost ÷ crafts) on its best house, priced at what
+// clear o.MinProfit per craft at its batch cost (cost ÷ crafts) on its best house, priced at what
 // buyers paid there; otherwise, or with no buyers' price to go by, it is "noprofit".
 func ApplyTiming(rows []Row, t map[int64]Timing, o Opts) {
 	cut := map[int64]float64{}
@@ -361,15 +361,15 @@ func ApplyTiming(rows []Row, t map[int64]Timing, o Opts) {
 			for _, h := range rows[i].Houses {
 				// A buyers' price is enough: the batch cost already priced every material, crafting
 				// the ones not listed, so the row's own CostOK (direct materials only) doesn't apply.
-				if h.State != "priced" || h.List <= 0 {
+				if h.State != "priced" || h.Usual <= 0 {
 					continue
 				}
-				p := float64(h.List)*(1-cut[h.House])*float64(max(rows[i].Per, 1)) - float64(g.Cost)/float64(max(g.Crafts, 1))
+				p := float64(h.Usual)*(1-cut[h.House])*float64(max(rows[i].Per, 1)) - float64(g.Cost)/float64(max(g.Crafts, 1))
 				if !priced || p > best {
 					best, priced = p, true
 				}
 			}
-			if !priced || best < float64(o.Target) {
+			if !priced || best < float64(o.MinProfit) {
 				g.State = "noprofit"
 			}
 		}
@@ -377,11 +377,7 @@ func ApplyTiming(rows []Row, t map[int64]Timing, o Opts) {
 	}
 }
 
-// DefaultTarget is the profit per craft a recipe is priced for unless asked otherwise: 50 silver,
-// the Professions page's default and the addon's bar for "craft now".
-const DefaultTarget = 5000
-
-// Qualify applies ApplyTiming's profit check to the whole craft signal at DefaultTarget, loading
+// Qualify applies ApplyTiming's profit check to the whole craft signal at DefaultMinProfit, loading
 // the market of each profession with a cheap batch as of now. houses: the materials house first,
 // then the other houses a craft may sell on. t is left unchanged.
 func Qualify(ctx context.Context, db *sql.DB, mats int64, houses []HouseInfo, now time.Time, depositRate float64, t map[int64]Timing) (map[int64]Timing, error) {
@@ -401,8 +397,8 @@ func Qualify(ctx context.Context, db *sql.DB, mats int64, houses []HouseInfo, no
 		if err != nil {
 			return nil, fmt.Errorf("%s market: %w", p.Key, err)
 		}
-		rows := Rows(p, m, Opts{Houses: hs, DepositRate: depositRate, Target: DefaultTarget})
-		ApplyTiming(rows, t, Opts{Houses: hs, DepositRate: depositRate, Target: DefaultTarget})
+		rows := Rows(p, m, Opts{Houses: hs, DepositRate: depositRate, MinProfit: DefaultMinProfit(p.Key)})
+		ApplyTiming(rows, t, Opts{Houses: hs, DepositRate: depositRate, MinProfit: DefaultMinProfit(p.Key)})
 		for _, r := range rows {
 			if r.Timing != nil {
 				out[r.Item] = *r.Timing

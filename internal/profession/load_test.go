@@ -42,6 +42,9 @@ func loadFixture(t *testing.T) (*store.Store, time.Time) {
 		(113,'gear',11,8191,'',26000,1,0,0,?,'expired_or_sold'),
 		(113,'gear',12,8191,'',25000,1,0,0,NULL,NULL),
 		(113,'gear',13,8191,'x',30000,1,0,0,?,'sold')`, at.Unix()-3600, at.Unix()-7200, at.Unix()-3600)
+	// Hide Armor also sold 10 days ago: that prices it, but is no part of the week's volume.
+	exec(`INSERT INTO auction (house_id, kind, auction_id, item_id, variant, unit_price, qty_last, first_seen, last_seen, closed_at, outcome) VALUES
+		(113,'gear',14,901,'',7000,1,0,0,?,'sold')`, at.Unix()-10*86400)
 	exec(`INSERT INTO item_daily (house_id, item_id, variant, day, sold_est, sold_lo, sold_hi, ended, avg_listed) VALUES
 		(113,8191,'',?,3,1,5,5,1), (113,8191,'x',?,1,1,1,1,0)`, today, today)
 	// Hide Armor: traded on Horde a month ago, nothing since. Ranger Cloak: only a suffixed listing.
@@ -72,7 +75,7 @@ func TestLoad(t *testing.T) {
 		t.Errorf("items %+v %+v %+v", m.Vendor, m.BoP, m.Names)
 	}
 	h := m.Products[8191][113]
-	if h == nil || !h.Seen || len(h.Sales) != 1 || h.Sales[0].Price != 24000 || !h.Sales[0].Recent || h.Closures != 5 {
+	if h == nil || !h.Seen || len(h.Sales) != 1 || h.Sales[0].Price != 24000 || h.Sales[0].Days != 1 || h.Closures != 5 {
 		t.Fatalf("helm %+v", h)
 	}
 	if len(h.Listed) != 1 || h.Listed[0].P != 25000 || h.BlankLo != 1 || h.SoldLo != 2 || h.Variants["x"] != 1 {
@@ -82,8 +85,8 @@ func TestLoad(t *testing.T) {
 	if !m.Variable[8191] || m.Variable[901] || !m.Variable[902] {
 		t.Errorf("variable %+v", m.Variable)
 	}
-	if a := m.Products[901][113]; a == nil || !a.Seen || len(a.Sales) != 0 {
-		t.Errorf("month-old trade not seen: %+v", a)
+	if a := m.Products[901][113]; a == nil || !a.Seen || len(a.Sales) != 1 || a.Sales[0].Days != 14 || a.SoldLo != 0 {
+		t.Errorf("older trades: %+v", a)
 	}
 	if c := m.Products[902][113]; c == nil || !c.Seen {
 		t.Errorf("suffixed-only listing not seen: %+v", c)
