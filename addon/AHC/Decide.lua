@@ -45,9 +45,45 @@ function AHC.Decide(data, itemID, now, bought)
   return "sell", nil, house
 end
 
--- AHC.Line is the tooltip text for a decision, or nil. fmt(t) formats a time as "HH:MM".
-function AHC.Line(verdict, untilT, house, fmt)
-  if not verdict then return nil end
+-- AHC.Price returns what to list an item at on a house and that house, or nil. With no house given:
+-- Horde if it's priced there, else Blackwater. The entry is {p = list price, c = cheapest listing,
+-- u = what buyers usually pay, f = 1 when that's only a purchase or two}, worked out on the NUC.
+function AHC.Price(data, itemID, now, house)
+  if type(data) ~= "table" or type(data.prices) ~= "table" then return nil end
+  if not data.generated or now - data.generated > STALE then return nil end
+  local byHouse = data.prices[itemID]
+  if type(byHouse) ~= "table" then return nil end
+  house = house or (byHouse[113] and 113) or 116
+  local e = byHouse[house]
+  if type(e) ~= "table" or not e.p then return nil end
+  return e, house
+end
+
+-- priceReason says where a list price comes from.
+local function priceReason(e)
+  local text
+  if not e.c then
+    text = "none listed; buyers usually pay this"
+  elseif not e.u then
+    text = "cheapest now; no recent sales"
+  elseif e.c > e.p then
+    text = ("cheapest is %s, but buyers pay %s"):format(AHC.Money(e.c), AHC.Money(e.u))
+  elseif e.c < 0.9 * e.u then
+    text = "cheapest now; buyers usually pay " .. AHC.Money(e.u)
+  else
+    text = "cheapest now"
+  end
+  if e.f then text = text .. ", few sales" end
+  return " (" .. text .. ")"
+end
+
+-- AHC.Line is the tooltip text for a decision and a list price (AHC.Price's entry), either of them
+-- nil when unknown, or nil without both. fmt(t) formats a time as "HH:MM".
+function AHC.Line(verdict, untilT, house, fmt, price)
+  if not verdict then
+    if not price then return nil end
+    return "AHC: List at " .. AHC.Money(price.p) .. (house == 116 and " on Blackwater" or "") .. priceReason(price)
+  end
   local text
   if verdict == "sell" then
     text = "AHC: Sell"
@@ -57,6 +93,11 @@ function AHC.Line(verdict, untilT, house, fmt)
     text = "AHC: Hold"
   end
   if house == 116 then text = text .. " on Blackwater" end
+  if price and verdict == "sell" then
+    text = text .. ", list at " .. AHC.Money(price.p) .. priceReason(price)
+  elseif price then
+    text = text .. " (list price now " .. AHC.Money(price.p) .. ")"
+  end
   return text
 end
 
