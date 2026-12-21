@@ -204,7 +204,7 @@ prices, craft, and list on Horde.
 - **If it recovers**: the profit at what buyers usually pay, for a product listed over 10% under it.
 - **Verdict**: **Craft** when profit now makes your minimum (1g a craft; 5s for Cooking, 1g a batch of
   20; saved per profession). **Only if you hold** when only the recovered price does. Otherwise **Not
-  now**, hidden until you tick *Show all*.
+  now**, or **Too few sales** under 3 purchases in 14 days, both hidden until you tick *Show all*.
 - **Holding is a gamble.** In a replay of 281 products (Nov 25 – Dec 16), someone paid close to the
   usual price within a day of such a dip in 36% of Leatherworking's cases and 46% of Cooking's.
   Within 5 hours the cheapest listing was back near it in 19% and 16%: the current cheapest price was
@@ -217,8 +217,8 @@ prices, craft, and list on Horde.
   crafts; `craft.batch_by_profession`, 20 for Cooking), all bought at one moment. That says whether
   materials are cheap, not whether crafting pays. The collector prices every batch after each scan
   into `craft_history` (4 days; the first run backfills from the auction history).
-- Crafts with random suffixes (Wild Leather), BoP output and too few purchases show their state,
-  never a made-up profit.
+- Crafts with random suffixes (Wild Leather), BoP output and no purchases in 14 days show their
+  state, never a made-up profit.
 - **Skill**: learn, yellow, green and grey levels; "my skill" colours rows like the trainer
   window and hides recipes you can't learn yet. Grey ones stay: the page is for profit, not skill-ups. Recipes and thresholds come from the WoW Forever client tables
   (wago.tools) checked against the Blizzard API; learn skill and source from the Warcraft Wiki's
@@ -441,8 +441,8 @@ Professions page knows how to craft: crafts hardly ever sell there).
   not live.
 - **Only on items you hold**, and no line when the file is more than 6 hours old.
 - **What to craft.** A product worth crafting gets a second line on any of its tooltips, in your bags
-  or not, e.g. in the profession window: `AHC: Craft now, +3g67s each`, or
-  `AHC: +7s now, +1g04s if the price recovers`. It's the Professions page's verdict at its default
+  or not, e.g. in the profession window: `AHC: Craft now, +3g67s a craft`,
+  or `AHC: +7s a craft now, +1g04s if the price recovers`. It's the Professions page's verdict at its default
   minimum profit; no line means it isn't worth it now, or there's nothing to judge it by.
 - **Holding past cost** (the list price after the cut and deposit is under what you paid) shows the
   window's end: only new prices at the next sync can change that answer.

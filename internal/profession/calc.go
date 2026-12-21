@@ -35,6 +35,7 @@ type HouseInfo struct {
 	Cut         float64 `json:"cut"`
 	DepositMult float64 `json:"deposit_mult"`
 	AsOf        int64   `json:"as_of"`   // newest scan
+	StaleAsOf   int64   `json:"-"`       // newest scan of whichever feed (gear, commodities) is further behind
 	Days        int     `json:"days"`    // days the volume averages over
 	Partial     bool    `json:"partial"` // only today's partial day was available
 }
@@ -183,11 +184,13 @@ func Rows(p Profession, m *Market, o Opts) []Row {
 }
 
 // verdict judges a craft on the house its materials come from (Horde, the first one): crafts
-// hardly ever sell on Blackwater.
+// hardly ever sell on Blackwater. One or two sales give a price but no reason to buy materials.
 func verdict(h HouseRow, least int64) string {
 	switch {
 	case !h.HasProfit:
 		return ""
+	case h.Few:
+		return VerdictNo
 	case h.Profit >= least:
 		return VerdictCraft
 	case h.Dipped && h.RecoverProfit >= least:
@@ -252,6 +255,9 @@ func houseRow(rc Recipe, r Row, m *Market, h HouseInfo, o Opts) HouseRow {
 		hr.State = "no_purchases"
 	default:
 		hr.State = "no_data"
+	}
+	if hr.State == "variable" || hr.State == "bop" { // no one price, or none at all
+		hr.Ask, hr.Dipped = 0, false
 	}
 	if hr.State == "priced" && r.CostOK {
 		hr.HasProfit = true

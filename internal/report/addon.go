@@ -363,7 +363,8 @@ func (d *AddonData) SellOn(house int64, items map[int64]bool) {
 	}
 }
 
-// AddonCraft is a product's verdict for the addon (see profession.Signal): State craft or hold,
+// AddonCraft is a product's verdict for the addon (see profession.Signal): State now or hold
+// (not "craft", which older addon code reads as cheap materials),
 // Profit per craft at today's price and, on hold, Recover at the usual one.
 type AddonCraft struct {
 	State           string

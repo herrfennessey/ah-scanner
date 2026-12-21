@@ -54,19 +54,19 @@ eq("no count API: line still shows", tip.lines[1], "AHC: Sell")
 -- bags with a sell/hold entry too, it gets both lines.
 C_Item.GetItemCount = function() return count end
 count = 0
-AHC_DATA.crafts = {[15564] = {st = "craft", n = 36700}, [8170] = {st = "hold", n = -300, r = 10400}}
+AHC_DATA.crafts = {[15564] = {st = "now", n = 36700}, [8170] = {st = "hold", n = -300, r = 10400}}
 local kit = "|cffffffff|Hitem:15564::::::::60:::::|h[Rugged Armor Kit]|h|r"
 tip = tooltip()
 ok, err = pcall(hooked, tip, {"15564"}, kit)
 eq("craft line raises no error", ok and true or err, true)
-eq("craft line without the item", tip.lines[1], "AHC: Craft now, +3g67s each")
+eq("craft line without the item", tip.lines[1], "AHC: Craft now, +3g67s a craft")
 pcall(hooked, tip, {"15564"}, kit)
 eq("a refresh adds no second craft line", #tip.lines, 1)
 count = 3
 tip = tooltip()
 pcall(hooked, tip, {"8170"}, link)
 eq("in bags: sell line", tip.lines[1], "AHC: Sell")
-eq("in bags: craft line too", tip.lines[2], "AHC: -3s now, +1g04s if the price recovers")
+eq("in bags: craft line too", tip.lines[2], "AHC: -3s a craft now, +1g04s if the price recovers")
 pcall(hooked, tip, {"8170"}, link)
 eq("a refresh adds neither again", #tip.lines, 2)
 

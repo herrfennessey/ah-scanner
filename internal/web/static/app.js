@@ -1518,7 +1518,7 @@ function profVerdict(r, d) {
   switch (r.verdict) {
     case "craft": return `<span class="pos">Craft</span>`;
     case "hold": return `Only if you hold<span class="sub-num prof-odds">${esc(d.recovery.text)} within a day</span>`;
-    case "no": return `<span class="none">Not now</span>`;
+    case "no": return `<span class="none">${h.few && h.profit >= d.min ? "Too few sales" : "Not now"}</span>`;
     default: return `<span class="none" title="${esc(h.usual && !r.cost_ok ? "Not enough of a material listed on Horde" : PROF_STATE[h.state] || "")}">${esc(h.usual && !r.cost_ok ? "short" : PROF_STATE_SHORT[h.state] || "—")}</span>`;
   }
 }

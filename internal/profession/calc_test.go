@@ -252,3 +252,26 @@ func TestDefaultMinProfit(t *testing.T) {
 		t.Error("1g a craft; 5s for cooking")
 	}
 }
+
+// One or two sales are enough for a price, not for spending gold on materials.
+func TestVerdictNeedsThreeSales(t *testing.T) {
+	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 990000, Units: 1, N: 1, Days: 14}}}
+	r, h := row(t, oneRecipe(1), market(ph), opts())
+	if r.Verdict != "no" || !h.Few || h.Ask != 990000 || !h.HasProfit {
+		t.Errorf("verdict %q, %+v", r.Verdict, h)
+	}
+}
+
+// Random suffixes and bound items have no one price, as in the tooltip.
+func TestNoAskWithoutOnePrice(t *testing.T) {
+	m := market(paidAt(2000, 1500))
+	m.Variable = map[int64]bool{900: true}
+	if _, h := row(t, oneRecipe(1), m, opts()); h.State != "variable" || h.Ask != 0 || h.Dipped {
+		t.Errorf("variable: %+v", h)
+	}
+	m = market(paidAt(2000, 1500))
+	m.BoP[900] = true
+	if _, h := row(t, oneRecipe(1), m, opts()); h.State != "bop" || h.Ask != 0 || h.Dipped {
+		t.Errorf("bop: %+v", h)
+	}
+}

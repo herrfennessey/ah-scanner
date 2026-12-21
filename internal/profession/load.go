@@ -104,11 +104,12 @@ func loadHouse(ctx context.Context, db *sql.DB, h HouseInfo, productSet map[int6
 		}
 		return got[item]
 	}
-	var asOf sql.NullInt64
-	if err := db.QueryRowContext(ctx, `SELECT MAX(fetched_at) FROM snapshot WHERE house_id=?`, h.ID).Scan(&asOf); err != nil {
+	var asOf, stale sql.NullInt64
+	if err := db.QueryRowContext(ctx, `SELECT MAX(t), MIN(t) FROM (SELECT MAX(fetched_at) AS t FROM snapshot WHERE house_id=? GROUP BY kind)`,
+		h.ID).Scan(&asOf, &stale); err != nil {
 		return nil, nil, h, err
 	}
-	h.AsOf = asOf.Int64
+	h.AsOf, h.StaleAsOf = asOf.Int64, stale.Int64
 
 	daily, w, err := report.LoadDailyItems(ctx, db, h.ID, volumeDays, now, products)
 	if err != nil {

@@ -112,7 +112,7 @@ func TestAddonCrafts(t *testing.T) {
 		2: {Verdict: profession.VerdictHold, Profit: 700, Recover: 10421, At: at.Unix()},
 		3: {Verdict: profession.VerdictNo, Profit: 5, At: at.Unix()},
 	}, at)
-	if len(got) != 2 || got[1] != (report.AddonCraft{State: "craft", Profit: 36700}) || got[2] != (report.AddonCraft{State: "hold", Profit: 700, Recover: 10421}) {
+	if len(got) != 2 || got[1] != (report.AddonCraft{State: "now", Profit: 36700}) || got[2] != (report.AddonCraft{State: "hold", Profit: 700, Recover: 10421}) {
 		t.Fatalf("got %+v", got)
 	}
 	if AddonCrafts(nil, at) == nil {
@@ -190,6 +190,34 @@ func TestCraftSignalsNeedBuyers(t *testing.T) {
 	}
 	if g, ok := sig[15564]; ok {
 		t.Fatalf("Rugged Armor Kit with no buyers: %+v", g)
+	}
+}
+
+// Gear and commodities are separate feeds: with one stalled, a verdict rests on old listings
+// however fresh the other is, so none may reach the tooltip.
+func TestCraftSignalsDropWhenOneFeedStalls(t *testing.T) {
+	st, now := craftFixture(t)
+	ctx := context.Background()
+	kit := listing.Listing{AuctionID: 500, ItemID: 15564, Quantity: 1, UnitPrice: 20000, TimeLeft: listing.VeryLong}
+	if _, err := st.ApplySnapshot(ctx, store.Snapshot{HouseID: 113, Kind: listing.Gear, FetchedAt: now.Unix() - 9*3600, SHA256: "kit"}, []listing.Listing{kit}); err != nil {
+		t.Fatal(err)
+	}
+	at := leatherScan(t, st, now)
+	for i := 0; i < 3; i++ {
+		if _, err := st.DB.ExecContext(ctx, `INSERT INTO auction (house_id, kind, auction_id, item_id, variant, unit_price, qty_first, qty_last, first_seen, last_seen, closed_at, outcome)
+			VALUES (113,'gear',?,15564,'',20000,1,1,?,?,?,'sold')`, 600+i, now.Unix()-12*3600, now.Unix()-10*3600, now.Unix()-10*3600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sig, err := CraftSignals(ctx, st, craftTestHouses, 0.15, 113, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sig[15564].Verdict != "craft" {
+		t.Fatalf("fixture: want a craft verdict, got %+v", sig[15564])
+	}
+	if got := AddonCrafts(sig, at); len(got) != 0 {
+		t.Errorf("gear 10 h old: %+v", got)
 	}
 }
 

@@ -353,8 +353,9 @@ func ApplyTiming(rows []Row, t map[int64]Timing) {
 }
 
 // Signal is a product's verdict for the addon, as the Professions page shows it at the default
-// minimum profit. Recover is the profit at the usual price, when listed well under it; At the
-// materials house's scan it was judged at.
+// minimum profit. Recover is the profit at the usual price, when listed well under it. At is
+// the materials house's scan it was judged at, of whichever feed is further behind: materials are
+// commodities and many products gear, so one stalled feed makes the verdict that old.
 type Signal struct {
 	Verdict         string
 	Profit, Recover int64
@@ -373,7 +374,7 @@ func Signals(ctx context.Context, db *sql.DB, mats int64, houses []HouseInfo, no
 		if len(hs) == 0 {
 			continue
 		}
-		addSignals(out, Rows(p, m, Opts{Houses: hs, DepositRate: depositRate, MinProfit: DefaultMinProfit(p.Key)}), hs[0].AsOf)
+		addSignals(out, Rows(p, m, Opts{Houses: hs, DepositRate: depositRate, MinProfit: DefaultMinProfit(p.Key)}), hs[0].StaleAsOf)
 	}
 	return out, nil
 }

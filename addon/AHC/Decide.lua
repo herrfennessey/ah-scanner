@@ -121,9 +121,9 @@ function AHC.CraftLine(data, itemID, now)
   if not data.generated or now - data.generated > STALE then return nil end
   local c = data.crafts[itemID]
   if type(c) ~= "table" or not c.n then return nil end
-  if c.st == "craft" then return ("AHC: Craft now, %s each"):format(signed(c.n)) end
+  if c.st == "now" then return ("AHC: Craft now, %s a craft"):format(signed(c.n)) end
   if c.st == "hold" and c.r then
-    return ("AHC: %s now, %s if the price recovers"):format(signed(c.n), signed(c.r))
+    return ("AHC: %s a craft now, %s if the price recovers"):format(signed(c.n), signed(c.r))
   end
   return nil
 end

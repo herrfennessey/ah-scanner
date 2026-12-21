@@ -111,9 +111,9 @@ func AddonCrafts(t map[int64]profession.Signal, now time.Time) map[int64]report.
 		}
 		switch g.Verdict {
 		case profession.VerdictCraft:
-			out[id] = report.AddonCraft{State: g.Verdict, Profit: g.Profit}
+			out[id] = report.AddonCraft{State: "now", Profit: g.Profit}
 		case profession.VerdictHold:
-			out[id] = report.AddonCraft{State: g.Verdict, Profit: g.Profit, Recover: g.Recover}
+			out[id] = report.AddonCraft{State: "hold", Profit: g.Profit, Recover: g.Recover}
 		}
 	}
 	return out
