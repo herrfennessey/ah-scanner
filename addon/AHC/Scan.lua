@@ -169,7 +169,8 @@ local function readItem(key)
   for i = 1, C_AuctionHouse.GetNumItemSearchResults(key) or 0 do
     local r = C_AuctionHouse.GetItemSearchResultInfo(key, i)
     local q, buyout = r and r.quantity or 0, r and r.buyoutAmount or 0
-    if q > 0 then ls[#ls + 1] = {unit = buyout > 0 and buyout / q or 0, count = q} end
+    -- Identical auctions share a line: q counts them, and the buyout is for each, not for all.
+    if q > 0 then ls[#ls + 1] = {unit = buyout, count = q} end
   end
   if #ls == 0 and AHC.AskAgain and AHC.AskAgain(id) then return end
   ls.at = time()
