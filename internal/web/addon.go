@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"time"
 
@@ -50,24 +51,25 @@ func (s *Server) addonWants(ctx context.Context) (map[int64]report.AddonWant, er
 	out := map[int64]report.AddonWant{}
 	for _, v := range views {
 		for _, r := range v.Rows {
-			left := r.Need - r.Have
-			if left <= 0 {
-				continue
-			}
 			id := r.Item.Item
-			w, ok := out[id]
-			if ok {
-				w.For += ", " + v.Name
-			} else {
-				w = report.AddonWant{Name: r.Name, For: v.Name, MaxBuy: r.Usual}
-			}
+			w := out[id]
+			w.Name = r.Name
+			// Finished lists count here too: the addon takes what you carry off this total, and what
+			// you carry may be theirs.
 			w.Need += r.Need
-			w.Left += left
-			if r.Usual > 0 && r.Usual < w.MaxBuy { // lists can look back over different windows
-				w.MaxBuy = r.Usual
+			if left := r.Need - r.Have; left > 0 {
+				w.Left += left
+				if w.For != "" {
+					w.For += ", "
+				}
+				w.For += v.Name
+				if r.Usual > 0 && (w.MaxBuy == 0 || r.Usual < w.MaxBuy) { // lists can look back over different windows
+					w.MaxBuy = r.Usual
+				}
 			}
 			out[id] = w
 		}
 	}
+	maps.DeleteFunc(out, func(_ int64, w report.AddonWant) bool { return w.Left == 0 })
 	return out, nil
 }

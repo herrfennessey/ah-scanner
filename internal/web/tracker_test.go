@@ -3,12 +3,16 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/herrfennessey/ah-scanner/internal/buylist"
+	"github.com/herrfennessey/ah-scanner/internal/listing"
+	"github.com/herrfennessey/ah-scanner/internal/store"
 )
 
 func TestTrackerAPI(t *testing.T) {
@@ -105,7 +109,30 @@ func TestAddonDataCarriesTheShoppingList(t *testing.T) {
 	if err := buylist.Update(context.Background(), st.DB, id, func(l *buylist.List) error { l.Items[0].Have = 5; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if got := get(); !strings.Contains(got, `f="My \"set\"",n=1,l=1,`) {
+	// The five of the finished list still count, or carrying them would hide the one still needed.
+	if got := get(); !strings.Contains(got, `f="My \"set\"",n=6,l=1,`) {
 		t.Errorf("ticked off: %q", got)
+	}
+	// Prices from two days ago: a one-day list has no usual price, a three-day one does. The known one
+	// counts, whichever list is older.
+	for i := int64(0); i < 8; i++ {
+		at := time.Now().Unix() - 50*3600 + i*3600
+		if _, err := st.ApplySnapshot(context.Background(), store.Snapshot{HouseID: 113, Kind: listing.Commodity, FetchedAt: at, LastModified: at, SHA256: fmt.Sprint("old", at)},
+			[]listing.Listing{{AuctionID: 9000 + i, ItemID: 7069, Quantity: 1, UnitPrice: 2000, TimeLeft: listing.Long}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(buylist.List{Name: "Later", Hours: 72, Items: []buylist.Item{{Item: 7069, Need: 1}}})
+	if got := get(); !strings.Contains(got, "n=7,l=2,u=2000}") {
+		t.Errorf("known price: %q", got)
+	}
+	if err := buylist.Update(context.Background(), st.DB, id+1, func(l *buylist.List) error { l.Items[0].Have = 1; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := buylist.Update(context.Background(), st.DB, id+2, func(l *buylist.List) error { l.Items[0].Have = 1; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); strings.Contains(got, "wants") {
+		t.Errorf("nothing left to buy: %q", got)
 	}
 }
