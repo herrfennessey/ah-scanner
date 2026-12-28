@@ -25,7 +25,7 @@ func (c *Collector) RefreshAddon(ctx context.Context, deals *report.FlipInputs) 
 		return fmt.Errorf("addon data: %w", err)
 	}
 	d.Crafts = AddonCrafts(c.crafts, at)
-	if h := c.SupplyHouse(); h != 0 {
+	if h := c.HordeHouse(); h != 0 {
 		d.SellOn(h, profession.Products()) // crafts hardly ever sell on Blackwater
 	}
 	b := d.Lua()

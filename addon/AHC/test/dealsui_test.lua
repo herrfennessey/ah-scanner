@@ -55,6 +55,7 @@ AHC_DATA = {v = 2, generated = now - 35 * 60, start = now, cut = {}, items = {},
   deals = {[2] = {nm = "Thunderwood", b = {}}, [1] = {nm = "Aardvark Hide", b = {}}}}
 
 dofile(dir .. "/Deals.lua")
+dofile(dir .. "/Want.lua")
 AHC.Visit = {house = 116, listings = {}}
 dofile(dir .. "/DealsUI.lua")
 
@@ -125,6 +126,30 @@ eq("Auctionator search term", searched and searched[2], "Thunderwood")
 fire("PLAYER_LOGIN")
 eq("watch list name", made and made[2], "AHC Watch")
 eq("watch list items", made and made[3], "Aardvark Hide!,Thunderwood!")
+
+-- Your Tracker lists: a second shopping list, emptied (not left stale) once you have everything.
+local lists = {}
+Auctionator.API.v1.CreateShoppingList = function(_, name, strs) lists[name] = table.concat(strs, ",") end
+Auctionator.API.v1.GetShoppingListItems = function(_, name) if not lists[name] then error("no list") end return {} end
+fire("PLAYER_LOGIN")
+eq("nothing needed, no list made", lists["AHC Shopping"], nil)
+AHC_DATA.wants = {[5] = {nm = "Two of Beasts", f = "Beasts Deck", n = 1, l = 1, u = 130000}, [6] = {nm = "Ace of Beasts", f = "Beasts Deck", n = 1, l = 1, u = 120000}}
+fire("PLAYER_LOGIN")
+eq("shopping list", lists["AHC Shopping"], "Ace of Beasts!,Two of Beasts!")
+AHC.Held = function(id) return id == 5 and 1 or 0 end
+fire("PLAYER_LOGIN")
+eq("what you carry is left out", lists["AHC Shopping"], "Ace of Beasts!")
+AHC_DATA.wants = nil
+fire("PLAYER_LOGIN")
+eq("emptied when done", lists["AHC Shopping"], "")
+AHC.Held = nil
+
+-- The window shows what to buy now before the deals, not what to wait for.
+local want = {want = true, id = 6, name = "Ace of Beasts", list = "Beasts Deck", left = 1, units = 1, limit = 120000, price = 100000, state = "buy"}
+AHC.ShowDeals({rows[1]}, {read = 5, wants = {want, {want = true, id = 5, name = "Two", list = "Beasts Deck", left = 1, limit = 1, price = 2, state = "wait"}}})
+eq("want first", F.rows[1].text:GetText(), "Buy Ace of Beasts at 10g (up to 12g), for Beasts Deck")
+eq("then deals", F.rows[2].text:GetText(), AHC.DealLine(rows[1]))
+eq("no waiting ones", F.rows[3]:IsShown(), false)
 
 -- A ledge must be bought whole: the quantity says so.
 if AHC.DealCells then

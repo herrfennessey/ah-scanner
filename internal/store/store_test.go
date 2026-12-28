@@ -183,18 +183,6 @@ func TestHaveIcons(t *testing.T) {
 	}
 }
 
-func TestWritRepRoundTrip(t *testing.T) {
-	st := open(t)
-	ctx := context.Background()
-	if err := st.SetWritRep(ctx, 264021, 94221, 75); err != nil {
-		t.Fatal(err)
-	}
-	got, err := st.WritReps(ctx)
-	if err != nil || got[264021] != 75 || len(got) != 1 {
-		t.Fatalf("%v %v", got, err)
-	}
-}
-
 func TestItemsNeedingNamesPutsUnnamedFirst(t *testing.T) {
 	st := open(t)
 	ctx := context.Background()
@@ -222,17 +210,6 @@ func TestItemsNeedingNamesSkipsRetryWaitForMissingTooltip(t *testing.T) {
 	ids, err := st.ItemsNeedingNames(ctx, 10, 24*time.Hour)
 	if err != nil || len(ids) != 1 || ids[0] != 5 {
 		t.Fatalf("a named item with no tooltip must not wait out the retry period: %v %v", ids, err)
-	}
-}
-
-func TestMissingTooltips(t *testing.T) {
-	st := open(t)
-	ctx := context.Background()
-	st.SetItem(ctx, Item{ID: 1, Name: "A", Tooltip: json.RawMessage(`{}`)})
-	st.SetItem(ctx, Item{ID: 2, Name: "B"})
-	got, err := st.MissingTooltips(ctx, []int64{1, 2, 3})
-	if err != nil || !reflect.DeepEqual(got, []int64{2, 3}) {
-		t.Fatalf("%v %v", got, err)
 	}
 }
 
@@ -370,5 +347,47 @@ func TestCraftHistory(t *testing.T) {
 	}
 	if last, _ := st.LastCraftPoint(ctx, 116); last != 0 {
 		t.Fatalf("other house: %d", last)
+	}
+}
+
+// The Tracker page writes beside the collector. A collector transaction that reads before it writes
+// must hold the write lock from the start: SQLite refuses to upgrade it once another writer has
+// committed, without waiting for the busy timeout.
+func TestCollectorTransactionSurvivesATrackerWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ahc.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	web, err := OpenWriter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer web.Close()
+	ctx := context.Background()
+	tx, err := st.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM snapshot`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	saved := make(chan error, 1)
+	go func() {
+		_, err := web.Exec(`INSERT INTO buy_list (data) VALUES ('{}')`)
+		saved <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if _, err := tx.Exec(`INSERT INTO meta (key, value) VALUES ('a', 'b')`); err != nil {
+		t.Fatalf("collector write: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; err != nil {
+		t.Fatalf("tracker write: %v", err)
 	}
 }

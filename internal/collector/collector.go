@@ -23,7 +23,6 @@ import (
 	"github.com/herrfennessey/ah-scanner/internal/report"
 	"github.com/herrfennessey/ah-scanner/internal/rollup"
 	"github.com/herrfennessey/ah-scanner/internal/store"
-	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
 type House struct {
@@ -44,9 +43,10 @@ type Collector struct {
 	Houses []House
 	Status *Status
 
-	stats  *report.StatsCache          // what the addon's stats read, kept between refreshes
-	crafts map[int64]profession.Signal // the craft verdicts at the newest scan, for the addon file
-	resets map[int64]time.Time         // when each item last had a price reset alert
+	stats    *report.StatsCache          // what the addon's stats read, kept between refreshes
+	crafts   map[int64]profession.Signal // the craft verdicts at the newest scan, for the addon file
+	resets   map[int64]time.Time         // when each item last had a price reset alert
+	bargains map[[2]int64]bargain        // last tracker alert per list and item
 }
 
 var kinds = []listing.Kind{listing.Gear, listing.Commodity}
@@ -255,7 +255,6 @@ func (c *Collector) Cycle(ctx context.Context) error {
 		}
 	}
 	c.lookupItems(ctx)
-	c.lookupWritQuests(ctx)
 	c.pruneRaw()
 	err := errors.Join(errs...)
 	c.Status.EndCycle(err)
@@ -359,10 +358,6 @@ func (c *Collector) lookupItems(ctx context.Context) {
 		c.Log.Warn("item lookup query", "err", err)
 		return
 	}
-	// Crates first: the Supply tab reads their fill lists from the tooltip.
-	if first, err := c.Store.MissingTooltips(ctx, supply.CrateIDs); err == nil && len(first) > 0 {
-		ids = prependUnique(first, ids, c.Cfg.ItemLookupsPerCycle)
-	}
 	haveIcon, err := c.Store.HaveIcons(ctx)
 	if err != nil {
 		c.Log.Warn("item icon query", "err", err)
@@ -395,53 +390,6 @@ func (c *Collector) lookupItems(ctx context.Context) {
 	wg.Wait()
 	if len(ids) > 0 {
 		c.Log.Info("item names", "looked_up", len(ids), "found", found.Load())
-	}
-}
-
-// prependUnique puts first ahead of rest, without duplicates, capped at limit.
-func prependUnique(first, rest []int64, limit int) []int64 {
-	seen := map[int64]bool{}
-	var out []int64
-	for _, id := range append(append([]int64{}, first...), rest...) {
-		if !seen[id] && len(out) < limit {
-			seen[id] = true
-			out = append(out, id)
-		}
-	}
-	return out
-}
-
-// lookupWritQuests fetches, once, the reputation each Craftsman's Writ's daily quest pays.
-func (c *Collector) lookupWritQuests(ctx context.Context) {
-	have, err := c.Store.WritReps(ctx)
-	if err != nil {
-		c.Log.Warn("writ quest query", "err", err)
-		return
-	}
-	n := 0
-	for _, id := range supply.WritIDs {
-		if _, ok := have[id]; ok {
-			continue
-		}
-		rep, err := c.API.Quest(ctx, id-supply.QuestOffset, c.Cfg.StaticNamespaces, supply.DSLFaction)
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			c.Log.Warn("writ quest", "item", id, "err", err)
-			if !blizzard.IsNotFound(err) && !errors.Is(err, blizzard.ErrNoReputation) {
-				continue // transient: retry next cycle
-			}
-			rep = 0 // recorded as unknown so it isn't refetched every cycle
-		}
-		if err := c.Store.SetWritRep(ctx, id, id-supply.QuestOffset, rep); err != nil {
-			c.Log.Warn("writ quest store", "item", id, "err", err)
-			return
-		}
-		n++
-	}
-	if n > 0 {
-		c.Log.Info("writ quests", "fetched", n)
 	}
 }
 

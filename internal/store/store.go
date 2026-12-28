@@ -35,7 +35,9 @@ func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(OFF)"
+	// Transactions take the write lock when they begin: the web server writes too (OpenWriter), and one
+	// that read first would fail at its first write if the other had committed in between.
+	dsn := "file:" + path + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(OFF)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -69,6 +71,22 @@ func OpenReadOnly(path string, conns int) (*Store, error) {
 		return nil, err
 	}
 	return &Store{DB: db}, nil
+}
+
+// OpenWriter opens an existing database for the web server's few small writes, apart from the
+// collector's connection (held for whole snapshots and the nightly backup). Transactions take the
+// write lock when they begin and wait for it, so a change made during a scan is saved, not refused.
+func OpenWriter(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=rw&_txlock=immediate&_pragma=busy_timeout(30000)&_pragma=synchronous(NORMAL)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
 }
 
 func (s *Store) Close() error { return s.DB.Close() }
@@ -398,22 +416,6 @@ func (s *Store) HaveIcons(ctx context.Context) (map[int64]bool, error) {
 		m[id] = true
 	}
 	return m, rows.Err()
-}
-
-// MissingTooltips returns those of ids with no stored tooltip (including unknown items), in order.
-func (s *Store) MissingTooltips(ctx context.Context, ids []int64) ([]int64, error) {
-	var out []int64
-	for _, id := range ids {
-		var has bool
-		err := s.DB.QueryRowContext(ctx, `SELECT tooltip IS NOT NULL FROM item WHERE id=?`, id).Scan(&has)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		if !has {
-			out = append(out, id)
-		}
-	}
-	return out, nil
 }
 
 // ItemTooltip returns an item's stored preview_item JSON, or nil if there is none.
@@ -867,100 +869,6 @@ func (s *Store) Meta(ctx context.Context, key string) (string, error) {
 func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO meta (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
 	return err
-}
-
-// SetWritRep records the reputation a writ's quest pays.
-func (s *Store) SetWritRep(ctx context.Context, itemID, questID int64, rep int) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO writ_quest (item_id, quest_id, rep, fetched_at) VALUES (?,?,?,?)
-		ON CONFLICT(item_id) DO UPDATE SET quest_id=excluded.quest_id, rep=excluded.rep, fetched_at=excluded.fetched_at`,
-		itemID, questID, rep, time.Now().Unix())
-	return err
-}
-
-// WritReps returns writ item id → quest reputation for every writ fetched so far.
-func (s *Store) WritReps(ctx context.Context) (map[int64]int, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT item_id, rep FROM writ_quest`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	m := map[int64]int{}
-	for rows.Next() {
-		var id int64
-		var rep int
-		if err := rows.Scan(&id, &rep); err != nil {
-			return nil, err
-		}
-		m[id] = rep
-	}
-	return m, rows.Err()
-}
-
-// SaveSupplyCache stores the precomputed Supply page (opaque bytes to the store).
-func (s *Store) SaveSupplyCache(ctx context.Context, computedAt int64, data []byte) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO supply_cache (id, computed_at, data) VALUES (1, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET computed_at=excluded.computed_at, data=excluded.data`, computedAt, data)
-	return err
-}
-
-// LoadSupplyCache returns the stored Supply page, or nil if none.
-func (s *Store) LoadSupplyCache(ctx context.Context) (int64, []byte, error) {
-	var t int64
-	var b []byte
-	err := s.DB.QueryRowContext(ctx, `SELECT computed_at, data FROM supply_cache WHERE id=1`).Scan(&t, &b)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil, nil
-	}
-	return t, b, err
-}
-
-// LastSupplyPoint returns the time of a house's newest Supply chart point (0 if none).
-func (s *Store) LastSupplyPoint(ctx context.Context, houseID int64) (int64, error) {
-	var t int64
-	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(ts),0) FROM supply_history WHERE house_id=?`, houseID).Scan(&t)
-	return t, err
-}
-
-// ReplaceSupplyPoints deletes a house's chart points after since and stores points (ts → JSON)
-// in one transaction.
-func (s *Store) ReplaceSupplyPoints(ctx context.Context, houseID, since int64, points map[int64][]byte) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM supply_history WHERE house_id=? AND ts > ?`, houseID, since); err != nil {
-		return err
-	}
-	ins, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO supply_history (house_id, ts, data) VALUES (?,?,?)`)
-	if err != nil {
-		return err
-	}
-	defer ins.Close()
-	for t, b := range points {
-		if _, err := ins.ExecContext(ctx, houseID, t, string(b)); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-// SupplyPoints returns a house's chart points since since, oldest first, as raw JSON.
-func (s *Store) SupplyPoints(ctx context.Context, houseID, since int64) ([]json.RawMessage, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT data FROM supply_history WHERE house_id=? AND ts >= ? ORDER BY ts`, houseID, since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []json.RawMessage{}
-	for rows.Next() {
-		var d string
-		if err := rows.Scan(&d); err != nil {
-			return nil, err
-		}
-		out = append(out, json.RawMessage(d))
-	}
-	return out, rows.Err()
 }
 
 // CraftPoint is one scan's batch costs, as raw JSON.

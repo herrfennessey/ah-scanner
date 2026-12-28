@@ -103,7 +103,8 @@ function AHC.LadderCut(data, house, id, ls, now)
 end
 
 -- AHC.ToOpen lists the browsed items worth opening, as {id, ...}: the deal leads and the possible
--- ledges in turn, each most profit first, at most max.
+-- ledges in turn, each most profit first, at most max. Before them, what your Tracker lists need
+-- several of and looks cheap: a browse shows only the cheapest unit.
 function AHC.ToOpen(data, house, visit, now, max)
   local leads, ledges = {}, {}
   for _, r in ipairs(AHC.Judge(data, house, visit, now)) do
@@ -120,6 +121,9 @@ function AHC.ToOpen(data, house, visit, now, max)
   local out, seen = {}, {}
   local function add(id)
     if id and not seen[id] and #out < max then seen[id], out[#out + 1] = true, id end
+  end
+  for _, r in ipairs(AHC.FindWants and AHC.FindWants(data, visit, now, AHC.Held) or {}) do
+    if r.lead then add(r.id) end
   end
   for i = 1, math.max(#leads, #ledges) do
     add(ledges[i] and ledges[i].id)

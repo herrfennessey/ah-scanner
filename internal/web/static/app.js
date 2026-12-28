@@ -18,8 +18,8 @@ const state = {
   range: store.get("range", "7d"),
 };
 
-async function api(path) {
-  const r = await fetch(path);
+async function api(path, method = "GET", body) {
+  const r = await fetch(path, body === undefined ? { method } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
   if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
@@ -232,7 +232,7 @@ function renderHouses() {
     <div><dt>Items</dt><dd>${count(h.items)}</dd></div>
     <div><dt>Last scan</dt><dd><span class="dot ${fresh ? "" : "warn"}"></span>${ago(h.last_scan)}</dd></div>` : "";
 }
-// A link that belongs to one house (Supply's, priced at Horde) selects it before the hash changes,
+// A link that belongs to one house (the Tracker's and Professions', priced at Horde) selects it before the hash changes,
 // so the item page opens on the prices the link was shown with.
 document.addEventListener("click", (e) => {
   const a = e.target.closest?.("a[data-house-link]");
@@ -988,27 +988,14 @@ function funnelTable(funnel) {
   </table></div>`;
 }
 
-/* supply: Durotar Supply and Logistics crates (Favor) and writs (reputation) */
-// Gold per rep: whole copper, "<1c" below that; negative means the writ pays you.
-const perRep = (v) => {
-  if (!v) return "free";
-  const c = Math.round(Math.abs(v)), amount = c ? plain(c) : "<1c";
-  return v < 0 ? `earns ${amount}` : amount;
-};
-// Supply is priced at Horde, so its item links open the item page on Horde (see data-house-link).
-// A fill never seen on the AH has no item id (plan.go leaves it 0): plain text, no item page.
-function supplyLink(id, name, cls = "") {
+// Links to an item's page on Horde, whatever house is selected (see data-house-link).
+function hordeLink(id, name, cls = "") {
   if (!id) return cls ? `<span class="${cls}">${esc(name)}</span>` : esc(name);
   return `<a class="item-link ${cls}" href="#/item/${id}" data-house-link="horde">${esc(name)}</a>`;
 }
-function supplyItem(items, id, extra = "") {
+function hordeItem(items, id, extra = "") {
   const it = items[id] || { name: `Item #${id}`, quality: 1 };
-  return `<div class="item-cell">${icon({ id, ...it })}<div>${supplyLink(id, it.name, `item-name q${it.quality}`)}${extra}</div></div>`;
-}
-function inScope(w, scope) {
-  if (scope === "world") return true;
-  if (scope.startsWith("c:")) return w.continent === scope.slice(2);
-  return w.customer.zone === scope.slice(2);
+  return `<div class="item-cell">${icon({ id, ...it })}<div>${hordeLink(id, it.name, `item-name q${it.quality}`)}${extra}</div></div>`;
 }
 /* upgrades: an armory-style paper doll with the best upgrade under each slot */
 const DOLL_LEFT = ["HEAD", "NECK", "SHOULDER", "BACK", "CHEST", "SHIRT", "TABARD", "WRIST"];
@@ -1238,257 +1225,202 @@ async function renderUpgrades() {
   form.addEventListener("change", (e) => { if (e.target.type === "checkbox" || e.target.name === "preset" || e.target.name === "content") load(); });
   load();
 }
-async function renderSupply() {
-  $("#view").innerHTML = `
-    <section class="panel flips-panel">
-      <div class="flips-head"><div>
-        <h2 class="panel-title">Supply</h2>
-        <p class="flips-lede">Durotar Supply and Logistics, priced from the Horde auction house. Crates earn Merchant's Favor for the vendor; writs earn reputation, ideally for no gold.</p>
-      </div></div>
-      <div id="supply-out" aria-live="polite"><div class="empty-state">Pricing crates and writs…</div></div>
-    </section>`;
-  let d;
-  try { d = await api("/api/supply"); } catch (err) {
-    $("#supply-out").innerHTML = emptyState("Can't price supplies yet", esc(err.message));
-    return;
-  }
-  const out = $("#supply-out");
-  if (!out) return;
-  const items = d.items || {};
-  const crates = d.crates || [], writs = d.writs || [];
-  const zones = [...new Set(writs.map((w) => w.customer.zone).filter(Boolean))].sort();
-  let scope = store.get("supplyScope", "world");
-  if (scope !== "world" && !(scope.startsWith("c:") || zones.includes(scope.slice(2)))) scope = "world";
-
-  const crateRows = crates.map((c) => {
-    const ranked = c.per_favor > 0;
-    const alts = (c.options || []).filter((o) => !(c.best && o.item_id === c.best.item_id && o.qty === c.best.qty));
-    return `<tr class="${ranked ? "" : "muted-row"}">
-      <td>${supplyItem(items, c.id, c.note ? `<span class="sub-num">${esc(c.note)}</span>` : "")}</td>
-      <td data-label="Favor">${c.favor || "?"}</td>
-      <td data-label="Cheapest fill">${c.best ? `${count(c.best.qty)} × ${supplyLink(c.best.item_id, items[c.best.item_id]?.name || c.best.name)}<span class="sub-num">${money(c.best.cost)}</span>` : "—"}${
-        alts.length ? `<details class="alts"><summary>${alts.length} other fill${alts.length > 1 ? "s" : ""}</summary>${alts.map((o) =>
-          `<div>${count(o.qty)} × ${supplyLink(o.item_id, o.name)}:${o.ok ? money(o.cost) : `<span class="none">not enough listed</span>`}</div>`).join("")}</details>` : ""}</td>
-      <td data-label="Empty crate">${money(c.crate_cost)}</td>
-      <td data-label="Total">${money(c.total)}</td>
-      <td data-label="Per Favor" class="${ranked ? "pos" : ""}">${ranked ? money(c.per_favor) : "—"}</td></tr>`;
-  }).join("");
-
-  out.innerHTML = `
-    <div id="supply-charts"></div>
-    <h3 class="supply-h">Crates for Merchant's Favor</h3>
-    <p class="fine supply-note">Cheapest first: an empty crate plus its cheapest fill, divided by the Favor the sealed crate pays (raw materials 5/10/15, crafted double; Artisan not known yet).</p>
-    <div class="scroll-x"><table class="mini flips supply">
-      <thead><tr><th>Crate</th><th>Favor</th><th>Cheapest fill</th><th>Empty crate</th><th>Total</th><th>Gold per Favor</th></tr></thead>
-      <tbody>${crateRows}</tbody></table></div>
-    <h3 class="supply-h">Writs for reputation</h3>
-    <div class="scope-row">
-      <div class="risk-seg" role="radiogroup" aria-label="Where">${[["world", "World"], ["c:Kalimdor", "Kalimdor"], ["c:Eastern Kingdoms", "Eastern Kingdoms"]].map(([k, l]) =>
-        `<button type="button" role="radio" data-scope="${esc(k)}" aria-checked="${scope === k}">${l}</button>`).join("")}</div>
-      <label class="zone-pick">Zone <select id="zone-pick"><option value="">Any</option>${zones.map((z) => `<option value="z:${esc(z)}" ${scope === "z:" + z ? "selected" : ""}>${esc(z)}</option>`).join("")}</select></label>
-    </div>
-    <div id="zone-sum"></div>
-    <div id="writ-table"></div>
-    <p class="fine">Each named writ can be handed in once a day. Net = coin pouch (a guide estimate: ${plain(d.pouch.Journeyman)} / ${plain(d.pouch.Expert)} / ${plain(d.pouch.Artisan)} for Journeyman / Expert / Artisan) − the writ − the item it asks for, at Horde prices. Customers come from community guides; some aren't known yet.</p>`;
-
-  const draw = () => {
-    store.set("supplyScope", scope);
-    out.querySelectorAll("[data-scope]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.scope === scope)));
-    $("#zone-pick").value = scope.startsWith("z:") ? scope : "";
-    const shown = writs.filter((w) => inScope(w, scope));
-    const byZone = new Map();
-    for (const w of shown) {
-      if (!w.ok || !w.customer.zone) continue;
-      const z = byZone.get(w.customer.zone) || { zone: w.customer.zone, n: 0, rep: 0, net: 0 };
-      z.n++; z.rep += w.rep; z.net += w.net;
-      byZone.set(z.zone, z);
-    }
-    const sums = [...byZone.values()].sort((a, b) => (-a.net / (a.rep || 1)) - (-b.net / (b.rep || 1)));
-    $("#zone-sum").innerHTML = scope.startsWith("z:") || !sums.length ? "" : `
-      <div class="scroll-x"><table class="mini zone-sum"><caption>Doing every buyable writ in a zone, cheapest rep first</caption>
-        <thead><tr><th>Zone</th><th>Writs</th><th>Rep</th><th>Net gold</th><th>Gold per rep</th></tr></thead>
-        <tbody>${sums.map((z) => `<tr><td><button type="button" class="linkish" data-zone="${esc(z.zone)}">${esc(z.zone)}</button></td>
-          <td>${z.n}</td><td>${count(z.rep)}</td><td class="${z.net >= 0 ? "pos" : ""}">${money(z.net, { zero: "0" })}</td><td>${perRep(Math.round(-z.net / z.rep))}</td></tr>`).join("")}</tbody></table></div>`;
-    const bench = [];
-    if (d.receipt?.ok) bench.push(`<tr class="bench"><td><span class="kind kind-relist">Benchmark</span> Forged Delivery Receipt<span class="sub-num">15 Favor at the best crate's price, plus the cheapest empty crate, for 50 rep. Needs Friendly.</span></td>
-      <td data-label="Asks for">—</td><td data-label="Writ">—</td><td data-label="Coin pouch">—</td><td data-label="Net">—</td><td data-label="Rep">50</td><td data-label="Gold per rep">${perRep(Math.round(d.receipt.per_rep))}</td><td data-label="Hand in">The Crossroads camp</td></tr>`);
-    for (const w of d.sealed || []) bench.push(`<tr class="bench"><td>${supplyItem(items, w.id, `<span class="sub-num">Opens into a ${esc(w.item)}: valued at the average order</span>`)}</td>
-      <td data-label="Asks for">${w.ok ? money(w.item_cost) : "—"}<span class="sub-num">on average</span></td><td data-label="Writ">${money(w.writ_cost)}</td><td data-label="Coin pouch">${money(w.pouch)}</td>
-      <td data-label="Net" class="${w.net >= 0 ? "pos" : ""}">${w.ok ? money(w.net, { zero: "0" }) : "—"}</td><td data-label="Rep">${w.rep || "?"}</td><td data-label="Gold per rep">${w.ok ? perRep(w.per_rep) : "—"}</td><td data-label="Hand in">Depends on the order</td></tr>`);
-    $("#writ-table").innerHTML = !shown.length ? emptyState("No known writs here", "No writ customers are known in this area yet. Try World.") : `
-      <div class="scroll-x"><table class="mini flips supply writs">
-        <thead><tr><th>Writ</th><th>Asks for</th><th>Writ</th><th>Coin pouch</th><th>Net</th><th>Rep</th><th>Gold per rep</th><th>Hand in to</th></tr></thead>
-        <tbody>${shown.map((w) => {
-          const c = w.customer;
-          return `<tr class="${w.ok ? "" : "muted-row"}">
-            <td>${w.ok && w.net >= 0 ? `<span class="tag tag-new">Free rep</span>` : ""}${supplyItem(items, w.id, `<span class="sub-num">${esc(w.tier || "Tier unknown")}</span>`)}</td>
-            <td data-label="Asks for">${w.item_id ? supplyItem(items, w.item_id, `<span class="sub-num">${w.qty > 1 ? `${count(w.qty)} × ` : ""}${w.item_ok ? money(w.item_cost) : "not enough on the AH"}</span>`) : `${esc(w.item)}<span class="sub-num">not seen on the AH</span>`}</td>
-            <td data-label="Writ">${w.writ_cost ? money(w.writ_cost) : `<span class="none">not listed</span>`}</td>
-            <td data-label="Coin pouch">${money(w.pouch)}</td>
-            <td data-label="Net" class="${w.ok && w.net >= 0 ? "pos" : ""}">${w.ok ? money(w.net, { zero: "0" }) : "—"}</td>
-            <td data-label="Rep">${w.rep || "?"}</td>
-            <td data-label="Gold per rep">${w.ok && w.rep ? perRep(w.per_rep) : "—"}</td>
-            <td data-label="Hand in to">${c.zone ? `${esc(c.npc || "Customer not known")}<span class="sub-num">${esc(c.zone)}${c.coords ? ` · ${esc(c.coords)}` : ""}</span>` : `<span class="none">Not known yet</span>`}</td></tr>`;
-        }).join("")}${bench.join("")}</tbody></table></div>`;
-  };
-  out.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-scope], [data-zone]");
-    if (!b) return;
-    scope = b.dataset.scope || `z:${b.dataset.zone}`;
-    draw();
-  });
-  $("#zone-pick").addEventListener("change", (e) => { scope = e.target.value || "world"; draw(); });
-  draw();
-  supplyCharts(d.history || []);
+/* tracker: sets bought piece by piece, each piece when it's at or under its usual price */
+const TRACK_STATUS = {
+  buy: ["Buy now", "good", "At or under its usual price"],
+  some: ["Buy some", "good", "Part of what you need is at or under the usual price"],
+  wait: ["Wait", "", "Dearer than usual right now"],
+  none: ["None listed", "", ""],
+  unknown: ["No history", "", "Too few scans with this item to know its usual price"],
+};
+const goldInput = (c) => c ? String(+(c / 10000).toFixed(4)) : "";
+// A week of the lowest price, with the buy price dashed.
+function trackSpark(r) {
+  const pts = r.chart;
+  if (pts.length < 2) return "";
+  const W = 120, H = 30, t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+  // The dearest tenth is cut off: one hour with a single silly listing would flatten the rest.
+  const sorted = pts.map((p) => p[1]).sort((a, b) => a - b);
+  const lo = Math.min(sorted[0], r.usual || Infinity), hi = Math.max(sorted[Math.floor((sorted.length - 1) * 0.9)], r.usual, lo + 1);
+  const x = (t) => 2 + ((t - t0) / Math.max(1, t1 - t0)) * (W - 4);
+  const y = (v) => 2 + (1 - (Math.min(hi, v) - lo) / (hi - lo)) * (H - 4);
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="Lowest price over 7 days, from ${plain(sorted[0])} to ${plain(sorted[sorted.length - 1])}">
+    ${r.usual ? `<line x1="2" x2="${W - 2}" y1="${y(r.usual).toFixed(1)}" y2="${y(r.usual).toFixed(1)}"/>` : ""}
+    <path d="${pts.map(([t, v], i) => `${i ? "L" : "M"}${x(t).toFixed(1)} ${y(v).toFixed(1)}`).join("")}"/></svg>`;
 }
-
-/* supply charts: is now a cheap time for Favor and rep, against the recent history? */
-const SUPPLY_RANGES = [["2d", 2], ["7d", 7], ["30d", 30]];
-function supplyCharts(history) {
-  const el = $("#supply-charts");
-  if (!el) return;
-  let range = store.get("supplyRange", "7d");
-  if (!SUPPLY_RANGES.some(([k]) => k === range)) range = "7d";
-  const series = [
-    { key: "favor", title: "Gold per Favor", ok: "favor_ok", val: "per_favor", unit: "per Favor",
-      what: "The cheapest crate to fill, per Favor" },
-    { key: "rep", title: "Gold per rep", ok: "rep_ok", val: "per_rep", unit: "per rep", bench: "receipt_rep",
-      what: "The cheapest writ you can buy, per rep. Below zero, its coin pouch pays you" },
-  ];
-  const draw = () => {
-    store.set("supplyRange", range);
-    const days = SUPPLY_RANGES.find(([k]) => k === range)[1];
-    const since = Date.now() / 1000 - days * 86400;
-    const pts = history.filter((p) => p.t >= since);
-    el.innerHTML = `
-      <div class="supply-charts-head">
-        <h3 class="supply-h">Is now a good time?</h3>
-        <div class="risk-seg" role="radiogroup" aria-label="Chart range">${SUPPLY_RANGES.map(([k]) =>
-          `<button type="button" role="radio" data-range="${k}" aria-checked="${k === range}">${k}</button>`).join("")}</div>
+function trackRow(l, r) {
+  const done = r.status === "done";
+  const [label, cls, why] = TRACK_STATUS[r.status] || ["", "", ""];
+  const have = r.need === 1
+    ? `<label class="track-tick"><input type="checkbox" data-have ${done ? "checked" : ""} aria-label="I have ${esc(r.name)}"></label> <span class="track-qty">of <input type="number" min="1" step="1" value="1" data-need aria-label="How many ${esc(r.name)} you need"></span>`
+    : `<span class="track-qty"><input type="number" min="0" step="1" value="${r.have}" data-have-n aria-label="How many ${esc(r.name)} you have"> / <input type="number" min="1" step="1" value="${r.need}" data-need aria-label="How many ${esc(r.name)} you need"></span>`;
+  const offers = r.offers.map((o) => r.need > 1 ? `${count(o.units)} on ${factionName(o.faction)} up to ${plain(o.up_to)}` : `on ${factionName(o.faction)}`).join(", ");
+  // Prices come hourly; older ones (a stalled feed) say so rather than passing for current.
+  const old = r.best && Date.now() / 1000 - r.as_of > 2 * 3600 ? `<span class="sub-num">${r.as_of ? ago(r.as_of) : "over a week old"}</span>` : "";
+  return `<tr class="${done ? "track-done" : ""}" data-item="${r.item}">
+    <td>${have}</td>
+    <td>${hordeItem({ [r.item]: r }, r.item)}</td>
+    <td data-label="Now">${done ? "—" : `${money(r.best)}${r.best && r.where !== "horde" ? ` <span class="sub-num">${factionName(r.where)}</span>` : ""}${old}`}</td>
+    <td data-label="Buy at or under">${done ? "—" : money(r.usual)}</td>
+    <td data-label="Verdict">${done ? `<span class="fine">Got it</span>` : `<span class="track-tag ${cls}" title="${esc(why)}">${label}</span>${offers ? `<span class="sub-num">${offers}</span>` : ""}`}</td>
+    <td data-label="You paid"><input class="track-paid" inputmode="decimal" value="${goldInput(r.paid)}" placeholder="–" data-paid aria-label="Gold paid for ${esc(r.name)}"> g</td>
+    <td class="track-spark">${trackSpark(r)}</td>
+    <td><button type="button" class="linkish" data-remove aria-label="Remove ${esc(r.name)}">Remove</button></td>
+  </tr>`;
+}
+function trackList(l, alerts) {
+  const total = l.rows.length, got = total - l.remaining;
+  const ready = l.rows.filter((r) => r.status === "buy" || r.status === "some").length;
+  const w = l.whole;
+  const stat = (k, v, sub = "") => `<div><dt>${k}</dt><dd>${v}${sub ? `<span class="fine">${sub}</span>` : ""}</dd></div>`;
+  // At most what the finished one costs is worth spending on what's left.
+  const note = l.cheaper ? `<p class="track-note">The finished ${esc(w.name)} is ${plain(w.cost)}${w.need > 1 ? ` for ${w.need}` : ""}: cheaper than buying what's left now (${plain(l.now)}).</p>`
+    : l.remaining === 0 && total ? `<p class="track-note">You have everything.</p>` : "";
+  return `<section class="track" data-list="${l.id}">
+    <div class="track-head">
+      <h3>${esc(l.name)} <span class="fine">${got} of ${total}${ready ? ` · ${ready} to buy now` : ""}</span></h3>
+      <div class="track-opts">
+        <label title="The buy price is the median lowest price over this long. A day keeps up with a climbing market.">Usual price over
+          <select data-hours>${[[24, "1 day"], [72, "3 days"], [168, "7 days"]].map(([h, t]) => `<option value="${h}" ${h === l.hours ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        ${alerts ? `<label><input type="checkbox" data-alerts ${l.quiet ? "" : "checked"}> Push alerts</label>` : `<span class="fine">Push alerts are off: no alert address is configured</span>`}
+        <button type="button" class="linkish" data-delete>Delete list</button>
       </div>
-      <div class="supply-charts">${series.map((s) => `
-        <div class="sc-card">
-          <div class="sc-top"><div><div class="sc-title">${s.title}</div><div class="fine">${s.what}.</div></div><div class="sc-now" id="sc-now-${s.key}"></div></div>
-          <div class="sc-chart" id="sc-${s.key}"><div class="chart sc-plot"></div><div class="sc-legend"></div></div>
-        </div>`).join("")}</div>`;
-    for (const s of series) supplyChart(s, pts, range);
-  };
-  el.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-range]");
-    if (!b) return;
-    range = b.dataset.range;
+    </div>
+    <dl class="track-stats">
+      ${stat("Spent", money(l.spent))}
+      ${stat("Left, buying now", l.remaining ? money(l.now) : "—", l.now_ok ? "" : " not all listed")}
+      ${stat("Left, at usual prices", l.remaining ? money(l.at_usual) : "—", l.usual_ok ? "" : " some unknown")}
+      ${w ? stat(`${w.need > 1 ? `${w.need} × ` : ""}${esc(w.name)}, finished`, money(w.cost, { zero: "none listed" }), !w.cost_ok && w.best ? " not enough listed" : l.whole_net ? ` sells for ${plain(l.whole_net)} after the cut` : "") : ""}
+    </dl>
+    ${note}
+    <div class="scroll-x"><table class="mini flips track-table">
+      <thead><tr><th>Have</th><th>Item</th><th>Now</th><th>Buy at or under</th><th>Verdict</th><th>You paid</th><th>7 days</th><th></th></tr></thead>
+      <tbody>${l.rows.map((r) => trackRow(l, r)).join("") || `<tr><td colspan="8">${emptyState("Nothing on this list", "Add an item below.")}</td></tr>`}</tbody>
+    </table></div>
+    <div class="track-find"><input type="search" data-find="${l.id}" placeholder="Add an item to this list" autocomplete="off" aria-label="Add an item to ${esc(l.name)}"><div class="track-hits" hidden></div></div>
+  </section>`;
+}
+let trackGen = 0;
+function renderTracker() {
+  const gen = ++trackGen;
+  $("#view").innerHTML = `
+    <section class="panel">
+      <div class="panel-head"><div>
+        <h2 class="panel-title">Tracker</h2>
+        <p class="flips-lede">Collect a set piece by piece. Tick what you have; the rest is marked as soon as it's at or under its usual price, on Horde or Blackwater.</p>
+      </div></div>
+      <div id="track-out" aria-live="polite"><div class="empty-state">Loading your lists…</div></div>
+      <div class="track-find track-new"><input type="search" data-find="new" placeholder="What are you building? A deck, a craft or any item" autocomplete="off" aria-label="Start a list for an item"><div class="track-hits" hidden></div></div>
+      <div class="track-decks" id="track-decks"></div>
+      <p class="track-err" id="track-err" role="alert" hidden></p>
+    </section>`;
+  const root = $("#view > .panel"), out = $("#track-out"), err = $("#track-err");
+  const alive = () => gen === trackGen && out.isConnected;
+  let d = null, seq = 0;
+  const load = async () => {
+    const n = ++seq;
+    const res = await api("/api/tracker");
+    if (!alive() || n !== seq) return;
+    d = res;
+    $("#track-decks").innerHTML = d.decks.length ? `<span class="fine">Start a deck:</span> ${d.decks.map((k) => `<button type="button" class="chip" data-new="${k.id}">${esc(k.name)}</button>`).join("")}` : "";
     draw();
-  });
-  draw();
-}
-// Signed short money for axes: "1.2g", "−35c".
-const shortSigned = (c) => (c < 0 ? "−" : "") + shortGold(Math.abs(c));
-// Where the latest value sits among the range. Scans at the same price count as neither cheaper
-// nor dearer: good when 75%+ of the period was dearer, pricey when 75%+ was cheaper.
-function supplyVerdict(vals, now) {
-  if (vals.length < 6) return { cls: "", text: "Not enough history yet to judge" };
-  const dearer = Math.round((vals.filter((v) => v > now).length / vals.length) * 100);
-  const cheaper = Math.round((vals.filter((v) => v < now).length / vals.length) * 100);
-  if (dearer >= 75) return { cls: "good", text: `Good time: cheaper than ${dearer}% of the period` };
-  if (cheaper >= 75) return { cls: "bad", text: `Pricey: dearer than ${cheaper}% of the period` };
-  if (dearer === 0 && cheaper === 0) return { cls: "", text: "Typical: the same all period" };
-  return { cls: "", text: `Typical: cheaper than ${dearer}%, dearer than ${cheaper}% of the period` };
-}
-function supplyChart(s, all, range) {
-  const el = $(`#sc-${s.key}`), nowEl = $(`#sc-now-${s.key}`);
-  if (!el) return;
-  const pts = all.filter((p) => p[s.ok]);
-  const latest = all[all.length - 1];
-  if (latest && latest[s.ok]) {
-    const vals = pts.map((p) => p[s.val]);
-    const v = supplyVerdict(vals, latest[s.val]);
-    nowEl.innerHTML = `<div class="sc-val">${s.key === "rep" ? perRep(latest[s.val]) : money(latest[s.val])}<span class="fine"> ${s.unit} now</span></div>
-      <div class="sc-verdict ${v.cls}">${v.text}</div>`;
-  } else {
-    nowEl.innerHTML = `<div class="sc-verdict">Nothing buyable at the last scan</div>`;
-  }
-  if (pts.length < 2) { el.innerHTML = emptyState("Not enough history yet", "A point is added after every Horde scan."); return; }
-
-  const plot = el.querySelector(".sc-plot");
-  const W = plot.clientWidth, H = plot.clientHeight, padL = 54, padR = 12, padT = 10, padB = 26;
-  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
-  const vals = pts.map((p) => p[s.val]);
-  const sorted = [...vals].sort((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
-  const benchVals = s.bench ? pts.map((p) => p[s.bench]).filter((v) => v) : [];
-  // Scale to the main series' spread; the benchmark is clipped if it's far off, and zero is
-  // drawn when the series crosses it.
-  let lo = Math.min(...sorted.slice(0, Math.max(1, Math.ceil(sorted.length * 0.02))));
-  let hi = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.98))];
-  // The benchmark joins the scale only when it's within one spread of the series; a far-off one
-  // would flatten the line that matters, so it's named in the legend instead.
-  const benchMed = benchVals.length ? [...benchVals].sort((a, b) => a - b)[Math.floor(benchVals.length / 2)] : 0;
-  const mainSpan = Math.max(1, hi - lo);
-  const benchOn = benchVals.length > 0 && benchMed <= hi + mainSpan && benchMed >= lo - mainSpan;
-  if (benchOn) { lo = Math.min(lo, ...benchVals); hi = Math.max(hi, ...benchVals); }
-  if (s.key === "rep" && lo < 0 && hi < 0) hi = 0;
-  const span = Math.max(1, hi - lo);
-  lo -= span * 0.06; hi += span * 0.08;
-  const x = (t) => padL + ((t - t0) / Math.max(1, t1 - t0)) * (W - padL - padR);
-  const y = (v) => padT + (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - padT - padB);
-  const step = (key, ok) => {
-    let d = "", pen = false;
-    all.forEach((p, i) => {
-      if (p.t < t0 || p.t > t1) return;
-      if (!(ok ? p[ok] : p[key])) { pen = false; return; }
-      d += pen ? ` H${x(p.t).toFixed(1)} V${y(p[key]).toFixed(1)}` : ` M${x(p.t).toFixed(1)} ${y(p[key]).toFixed(1)}`;
-      pen = true;
-    });
-    return d;
   };
-  const grid = [], labels = [];
-  for (let i = 0; i <= 4; i++) {
-    const v = lo + ((hi - lo) * i) / 4;
-    grid.push(`<line x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}"/>`);
-    labels.push(`<text x="${padL - 8}" y="${y(v) + 4}" text-anchor="end">${shortSigned(v)}</text>`);
-  }
-  const tl = [], nT = Math.min(5, pts.length);
-  for (let i = 0; i < nT; i++) {
-    const t = t0 + ((t1 - t0) * i) / (nT - 1), d = new Date(t * 1000);
-    const lbl = range === "2d" ? d.toLocaleTimeString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" })
-      : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/Berlin" });
-    tl.push(`<text x="${x(t)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === nT - 1 ? "end" : "middle"}">${lbl}</text>`);
-  }
-  const hasZero = lo < 0 && hi > 0;
-  const zero = hasZero ? `<line class="zero" x1="${padL}" x2="${W - padR}" y1="${y(0)}" y2="${y(0)}"/>` : "";
-  const zeroLbl = hasZero ? `<text class="zero-lbl" x="${W - padR - 4}" y="${y(0) + 13}" text-anchor="end">below 0: writs pay you</text>` : "";
-  const line = step(s.val, s.ok);
-  const last = pts[pts.length - 1];
-  plot.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(s.title)} history">
-    <defs><clipPath id="clip-${s.key}"><rect x="${padL}" y="0" width="${W - padL - padR}" height="${H}"/></clipPath></defs>
-    <g class="grid">${grid.join("")}</g><g class="axis">${labels.join("")}${tl.join("")}</g>
-    <g clip-path="url(#clip-${s.key})">
-      ${zero}
-      <line class="median" x1="${padL}" x2="${W - padR}" y1="${y(median)}" y2="${y(median)}"/>
-      ${benchOn ? `<path class="bench" d="${step(s.bench)}"/>` : ""}
-      <path class="p20" d="${line}"/>
-      <circle class="now-dot" cx="${x(last.t)}" cy="${y(last[s.val])}" r="4"/>
-    </g>
-    ${zeroLbl}
-    <text class="median-lbl" x="${padL + 6}" y="${y(median) - 5}">median ${s.key === "rep" ? perRep(median) : plain(Math.round(median))}</text>
-    <line class="cross" id="cross-${s.key}" y1="${padT}" y2="${H - padB}" visibility="hidden"/>
-  </svg>`;
-  el.querySelector(".sc-legend").innerHTML = `${s.bench ? `<span><i class="lg-main"></i>Cheapest writ</span><span><i class="lg-bench"></i>Forged Delivery Receipt${benchOn ? "" : benchMed ? `: ${perRep(benchMed)} per rep, above the chart` : ": not priced"}</span><span><i class="lg-median"></i>Median</span>`
-    : `<span><i class="lg-main"></i>Cheapest crate</span><span><i class="lg-median"></i>Median</span>`}`;
-  const svg = plot.querySelector("svg"), cross = $(`#cross-${s.key}`);
-  const fmt = (v) => s.key === "rep" ? perRep(v) : money(v);
-  svg.addEventListener("mousemove", (e) => {
-    const r = svg.getBoundingClientRect();
-    const mx = ((e.clientX - r.left) / r.width) * W;
-    let best = pts[0];
-    for (const p of pts) if (Math.abs(x(p.t) - mx) < Math.abs(x(best.t) - mx)) best = p;
-    cross.setAttribute("x1", x(best.t)); cross.setAttribute("x2", x(best.t)); cross.setAttribute("visibility", "visible");
-    showTip(`<b>${berlin.format(new Date(best.t * 1000))}</b>
-      <div class="row"><span>${s.key === "rep" ? "Cheapest writ" : "Cheapest crate"}</span>${fmt(best[s.val])}</div>
-      ${s.bench && best[s.bench] ? `<div class="row"><span>Delivery Receipt</span>${fmt(best[s.bench])}</div>` : ""}
-      ${s.key === "rep" ? `<div class="row"><span>Free-rep writs</span>${count(best.free_writs)}</div>` : ""}`, e);
+  // A redraw replaces the inputs and buttons, so it waits until nobody is typing in one or pressing one:
+  // pressing Remove right after typing an amount saves the amount, and that redraw would eat the click.
+  let waiting = false, pressed = false;
+  const typing = () => {
+    const a = document.activeElement;
+    return out.contains(a) && (a.matches("input:not([type=checkbox])") || !!a.closest(".track-find"));
+  };
+  const draw = () => {
+    waiting = pressed || typing();
+    if (!waiting) out.innerHTML = d.lists.map((l) => trackList(l, d.alerts)).join("") || emptyState("No lists yet", "Start a deck below, or search for what you're building.");
+  };
+  // Not at once: leaving an input by clicking a button must not replace that button mid-click.
+  out.addEventListener("focusout", () => setTimeout(() => { if (waiting && alive()) draw(); }, 300));
+  // Not a select: its own popup can swallow the release.
+  out.addEventListener("pointerdown", (e) => { pressed = !e.target.closest("select"); });
+  const release = () => {
+    if (!alive()) { document.removeEventListener("pointerup", release); document.removeEventListener("pointercancel", release); return; }
+    if (pressed) setTimeout(() => { pressed = false; if (waiting && alive()) draw(); }, 50); // after its click
+  };
+  document.addEventListener("pointerup", release);
+  document.addEventListener("pointercancel", release);
+  // Every change is saved on the server, then the lists are priced again.
+  const act = async (fn) => {
+    err.hidden = true;
+    try { await fn(); await load(); } catch (e) {
+      if (!alive()) return;
+      err.textContent = `That didn't work: ${e.message}`; err.hidden = false;
+      load().catch(() => {});
+    }
+  };
+  const listOf = (el) => d?.lists.find((l) => l.id === +el.closest("[data-list]")?.dataset.list);
+  const change = (l, body) => act(() => api(`/api/tracker/${l.id}`, "PATCH", body));
+  root.addEventListener("change", (e) => {
+    const t = e.target, l = listOf(t);
+    if (!l || t.dataset.find) return;
+    if (t.matches("[data-hours]")) return change(l, { hours: +t.value });
+    if (t.matches("[data-alerts]")) return change(l, { quiet: !t.checked });
+    const r = l.rows.find((x) => x.item === +t.closest("[data-item]")?.dataset.item);
+    if (!r) return;
+    const it = { item: r.item }; // only what changed: the rest may have been edited since the last load
+    if (t.matches("[data-have]")) it.have = t.checked ? r.need : 0;
+    if (t.matches("[data-have-n]")) it.have = Math.max(0, Math.round(+t.value || 0));
+    if (t.matches("[data-need]")) it.need = Math.max(1, Math.round(+t.value || 1));
+    if (t.matches("[data-paid]")) {
+      const g = +(t.value.trim().replace(",", ".") || 0);
+      if (!(g >= 0)) { err.textContent = "Type what you paid in gold, e.g. 9.5"; err.hidden = false; return; }
+      it.paid = Math.round(g * 10000);
+    }
+    change(l, { set: it });
   });
-  svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+  let timer, find = 0;
+  root.addEventListener("input", (e) => {
+    const box = e.target.closest("[data-find]");
+    if (!box) return;
+    clearTimeout(timer);
+    const hits = box.nextElementSibling, q = box.value.trim(), n = ++find;
+    if (q.length < 2) { hits.hidden = true; return; }
+    timer = setTimeout(async () => {
+      let rows = [];
+      try { rows = (await api(`/api/tracker/search?${new URLSearchParams(box.dataset.find === "new" ? { q, new: 1 } : { q })}`)).rows || []; } catch { /* shown as no match */ }
+      if (n !== find || !alive()) return;
+      hits.innerHTML = rows.map((r) => `<button type="button" data-pick="${r.id}">${icon({ ...r, id: 0 })}<span class="q${r.quality}">${esc(r.name)}</span>${r.where && r.where !== "horde" ? `<span class="sub-num">${factionName(r.where)}</span>` : ""}${r.min ? money(r.min) : `<span class="money fine">not listed</span>`}</button>`).join("") || `<p class="fine">No item matches</p>`;
+      hits.hidden = false;
+    }, 220);
+  });
+  root.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.matches("[data-have-n], [data-need], [data-paid]")) return e.target.blur(); // saves and redraws
+    if (e.key !== "Escape") return;
+    const f = e.target.closest(".track-find");
+    if (f) { find++; $(".track-hits", f).hidden = true; $("input", f).focus(); }
+  });
+  root.addEventListener("click", (e) => {
+    const t = e.target;
+    const start = t.closest("[data-new]");
+    if (start) return act(() => api("/api/tracker", "POST", { item: +start.dataset.new }));
+    const pick = t.closest("[data-pick]");
+    if (pick) {
+      const f = pick.closest(".track-find"), box = $("input", f), item = +pick.dataset.pick;
+      const l = listOf(pick);
+      box.value = ""; $(".track-hits", f).hidden = true; pick.blur();
+      if (!l) return act(() => api("/api/tracker", "POST", { item }));
+      if (l.rows.some((r) => r.item === item)) return;
+      return change(l, { set: { item, need: 1, have: 0, paid: 0 } });
+    }
+    const l = listOf(t);
+    if (!l) return;
+    if (t.closest("[data-remove]")) return change(l, { remove: +t.closest("[data-item]").dataset.item });
+    if (t.closest("[data-delete]") && confirm(`Delete the ${l.name} list, with what you ticked and paid?`)) act(() => api(`/api/tracker/${l.id}`, "DELETE"));
+  });
+  const refresh = () => load().catch((e) => { if (alive()) { if (d) return; out.innerHTML = emptyState("Can't load your lists", esc(e.message)); } });
+  refresh();
+  // New prices come hourly; don't redraw under someone typing.
+  const poll = setInterval(() => {
+    if (!alive()) return clearInterval(poll);
+    if (!root.contains(document.activeElement) || !document.activeElement.matches("input, select")) refresh();
+  }, 60 * 1000);
 }
 
 /* router */
@@ -1533,7 +1465,7 @@ function profTiming(g) {
   return `<p class="fine">Materials: ${how} (a batch of ${count(g.crafts)} is ${money(g.cost)}, usually ${money(g.median)}${old}).</p>`;
 }
 function profDetail(r, d, items) {
-  const mats = r.mats.map((m) => `<div>${count(m.qty)} × ${supplyLink(m.item, items[m.item]?.name || m.name || `Item #${m.item}`)}: ${m.ok ? money(m.cost) : `<span class="none">not enough listed</span>`}</div>`).join("");
+  const mats = r.mats.map((m) => `<div>${count(m.qty)} × ${hordeLink(m.item, items[m.item]?.name || m.name || `Item #${m.item}`)}: ${m.ok ? money(m.cost) : `<span class="none">not enough listed</span>`}</div>`).join("");
   const houses = r.houses.map((h, i) => {
     const hi = d.houses[i];
     const vars = h.variants ? Object.entries(h.variants).sort((a, b) => b[1] - a[1]) : [];
@@ -1640,7 +1572,7 @@ async function renderProfessions() {
       const off = isHidden(r);
       const hide = ` <button type="button" class="linkish prof-hide" data-hide="${key}" aria-label="${off ? "Unhide" : "Hide"} ${esc(r.name)}" title="${off ? "Put it back in the list" : "Hide this recipe, e.g. if you don't have the pattern"}">${off ? "Unhide" : "Hide"}</button>`;
       return `<tr class="prof-row ${skillClass(r, f.skill)}${off ? " prof-off" : ""}" data-key="${key}" tabindex="0" aria-expanded="${open.has(key)}">
-        <td>${supplyItem(items, r.item, `${r.per > 1 ? `<span class="sub-num">makes ${r.per}</span>` : ""}${hide}`)}${tag}</td>
+        <td>${hordeItem(items, r.item, `${r.per > 1 ? `<span class="sub-num">makes ${r.per}</span>` : ""}${hide}`)}${tag}</td>
         <td data-label="Materials">${r.cost_ok ? money(r.cost) : `<span class="none" title="Not enough of a material listed on Horde">short</span>`}</td>
         <td data-label="List at">${h.ask ? money(h.ask) : "—"}${h.usual && h.floor > h.usual * 1.05 ? ` <span class="sub-num">buyers paid ${money(h.usual)}</span>` : ""}${h.usual && !h.floor ? ` <span class="sub-num">none listed</span>` : ""}${h.few ? ` <span class="sub-num">few sales</span>` : ""}</td>
         <td data-label="Profit now">${profProfit(h)}</td>
@@ -1727,14 +1659,14 @@ function route() {
   const [path, qs] = h.slice(1).split("?");
   const params = new URLSearchParams(qs || "");
   const m = path.match(/^\/item\/(\d+)/);
-  const section = path.startsWith("/upgrades") ? "upgrades" : path.startsWith("/professions") ? "professions" : path.startsWith("/status") ? "status" : path.startsWith("/supply") ? "supply" : (m || path.startsWith("/browse")) ? "browse" : "advisor";
+  const section = path.startsWith("/upgrades") ? "upgrades" : path.startsWith("/professions") ? "professions" : path.startsWith("/status") ? "status" : path.startsWith("/tracker") ? "tracker" : (m || path.startsWith("/browse")) ? "browse" : "advisor";
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === section));
   $("#hero").classList.toggle("compact", section !== "browse" || !!m);
   $("#layout").classList.toggle("full", section !== "browse");
   if (section !== "advisor") stopLive();
   if (m) return renderItem(m[1], params.get("variant") || "");
   if (section === "status") return renderStatus();
-  if (section === "supply") return renderSupply();
+  if (section === "tracker") return renderTracker();
   if (section === "upgrades") return renderUpgrades();
   if (section === "professions") return renderProfessions();
   if (section === "advisor") return renderFlips();

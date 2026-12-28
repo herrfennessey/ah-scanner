@@ -1,7 +1,8 @@
 -- AHC deals: the deals from this visit's reads of the auction house, most profit first, in an "AHC"
 -- auction house tab after Auctionator's (through its LibAHTab), or a small window without it.
--- Clicking a row searches that item so you can buy it. Also keeps an "AHC Watch" Auctionator
--- shopping list of the items the NUC has limits for, to search between full scans.
+-- What your Tracker lists still need comes first. Clicking a row searches that item so you can buy it.
+-- Also keeps two Auctionator shopping lists: "AHC Shopping", what those lists need, and "AHC Watch",
+-- the items the NUC has deal limits for, to search between full scans.
 AHC = AHC or {}
 
 local CALLER = "AHC"
@@ -65,30 +66,40 @@ local function header()
   return age and ("AHC deals - %s, data %d min old"):format(where, age) or ("AHC deals - " .. where)
 end
 
-local shown = {rows = {}, info = {read = 0}} -- the last deals, kept for the tab across tab switches
+local shown = {rows = {}, all = {}, buy = 0, info = {read = 0}} -- the last deals (all: with the wants before
+-- them, buy: how many of those to buy now), kept for the tab across tab switches
 local renderTab                               -- set once the tab exists
 
 -- AHC.ShowDeals shows the deals in the tab, or without it the first ten in the window. With none it
 -- says how many items were read (info.read), so a scan never ends in silence.
 function AHC.ShowDeals(rows, info)
   rows = rows or {}
-  shown = {rows = rows, info = info or {read = 0}}
+  local wants = info and info.wants or {}
+  shown = {rows = rows, all = {}, buy = AHC.Buyable and AHC.Buyable(wants) or 0, info = info or {read = 0}}
+  for _, t in ipairs({wants, rows}) do
+    for _, r in ipairs(t) do shown.all[#shown.all + 1] = r end
+  end
   if renderTab then
     F:Hide()
     renderTab()
     return
   end
   local read = info and info.read or 0
-  if #rows == 0 and read == 0 then
+  -- The window has room for ten: of the wants, only what to buy now.
+  local lines = {}
+  for _, r in ipairs(shown.all) do
+    if not r.want or r.state == "buy" then lines[#lines + 1] = r end
+  end
+  if #lines == 0 and read == 0 then
     F:Hide()
     return
   end
   F.title:SetText(header())
   for i, b in ipairs(F.rows) do
-    local r = rows[i]
+    local r = lines[i]
     if r then
       b.name, b.id = r.name, r.id
-      b.text:SetText(AHC.DealLine(r))
+      b.text:SetText(r.want and AHC.WantRow(r) or AHC.DealLine(r))
       b:Show()
     elseif i == 1 then
       b.name, b.id = nil, nil
@@ -115,16 +126,17 @@ function AHC.WatchNames(data)
   return names
 end
 
-local function makeWatchList()
+-- makeList replaces an Auctionator shopping list with these names. Without any, a list from an
+-- earlier login is emptied, but none is made.
+local function makeList(name, names)
   local api = Auctionator and Auctionator.API and Auctionator.API.v1
   if not (api and api.CreateShoppingList and api.ConvertToSearchString) then return end
-  local names = AHC.WatchNames(AHC_DATA)
-  if #names == 0 then return end
+  if #names == 0 and not (api.GetShoppingListItems and pcall(api.GetShoppingListItems, CALLER, name)) then return end
   local strs = {}
   for i, n in ipairs(names) do
     strs[i] = api.ConvertToSearchString(CALLER, {searchString = n, isExact = true})
   end
-  api.CreateShoppingList(CALLER, "AHC Watch", strs)
+  api.CreateShoppingList(CALLER, name, strs)
 end
 
 -- The tab ------------------------------------------------------------------------------------
@@ -146,8 +158,23 @@ function AHC.Coins(v)
   return AHC.Money(v)
 end
 
--- AHC.DealCells: the text of each column for one deal.
+local WANT = {buy = "Buy now", wait = "Wait", unknown = "No usual price", unseen = "Not seen yet"}
+
+-- wantCells: the same columns for something your Tracker lists need.
+local function wantCells(r)
+  return {
+    item = r.name,
+    qty = r.lead and "open item" or r.units and ("%d of %d"):format(r.units, r.left) or ("need %d"):format(r.left),
+    price = r.price and AHC.Coins(r.price) or "-",
+    limit = r.limit > 0 and AHC.Coins(r.limit) or "-",
+    resell = "for " .. r.list,
+    profit = WANT[r.state],
+  }
+end
+
+-- AHC.DealCells: the text of each column for one deal, or one thing you need.
 function AHC.DealCells(r)
+  if r.want then return wantCells(r) end
   local play = (r.play or ""):gsub("_", " ")
   local resell = ("%s on %s"):format(AHC.Coins(r.sell), HOUSES[r.sellHouse] or tostring(r.sellHouse))
   if play ~= "" then resell = resell .. ", " .. play end
@@ -170,6 +197,7 @@ local function columns(f, font)
     local fs = f:CreateFontString(nil, "OVERLAY", font)
     fs:SetJustifyH("RIGHT")
     fs:SetWidth(col.width)
+    fs:SetWordWrap(false)
     if right then
       fs:SetPoint("RIGHT", right, "LEFT", -8, 0)
     else
@@ -218,7 +246,8 @@ local function initRow(b, r)
     fs:SetText(k == "item" and qualityName(r.id, texts.item) or texts[k])
   end
   -- A lead is only the cheapest price: dimmed until the item is opened.
-  b:SetAlpha(r.lead and 0.7 or 1)
+  -- So is what you need but shouldn't buy yet.
+  b:SetAlpha(r.want and r.state ~= "buy" and 0.5 or r.lead and 0.7 or 1)
 end
 
 local function statusText()
@@ -231,12 +260,13 @@ local function statusText()
   if shown.info.newest then read = read .. (" %d min ago"):format(math.floor((time() - shown.info.newest) / 60)) end
   parts[#parts + 1] = read
   parts[#parts + 1] = AHC.OpenStatus and AHC.OpenStatus() or nil
+  if shown.buy > 0 then parts[#parts + 1] = ("%d to buy for your lists"):format(shown.buy) end
   parts[#parts + 1] = #shown.rows == 1 and "1 bargain" or ("%d bargains"):format(#shown.rows)
   return table.concat(parts, ", ")
 end
 
 local function emptyText()
-  if #shown.rows > 0 then return nil end
+  if #shown.all > 0 then return nil end
   if (shown.info.read or 0) == 0 then return "Run Auctionator's full scan, or search, to find bargains" end
   return ("No bargains among %d items read"):format(shown.info.read)
 end
@@ -281,12 +311,13 @@ local function buildTab(lib)
   local button
   renderTab = function()
     T.status:SetText(statusText())
-    T.box:SetDataProvider(CreateDataProvider(shown.rows), true)
+    T.box:SetDataProvider(CreateDataProvider(shown.all), true)
     local e = emptyText()
     T.empty:SetText(e or "")
     if e then T.empty:Show() else T.empty:Hide() end
     if button then
-      button:SetText(#shown.rows > 0 and ("AHC (%d)"):format(#shown.rows) or "AHC")
+      local n = #shown.rows + shown.buy
+      button:SetText(n > 0 and ("AHC (%d)"):format(n) or "AHC")
       if PanelTemplates_TabResize then PanelTemplates_TabResize(button, 20, nil, 70) end
     end
   end
@@ -328,12 +359,15 @@ events:RegisterEvent("AUCTION_HOUSE_CLOSED")
 events:SetScript("OnEvent", function(_, event)
   if event == "AUCTION_HOUSE_CLOSED" then
     F:Hide()
-    shown = {rows = {}, info = {read = 0}}
+    shown = {rows = {}, all = {}, buy = 0, info = {read = 0}}
     if renderTab then renderTab() end
   elseif event == "AUCTION_HOUSE_SHOW" then
     tries = 0
     tryTab()
   elseif event == "PLAYER_LOGIN" then
-    pcall(makeWatchList)
+    local watch = AHC.WatchNames(AHC_DATA)
+    if #watch > 0 then pcall(makeList, "AHC Watch", watch) end
+    -- No data at all (a failed load) says nothing about the lists: leave the last one.
+    if AHC.WantNames and type(AHC_DATA) == "table" then pcall(makeList, "AHC Shopping", AHC.WantNames(AHC_DATA, AHC.Held)) end
   end
 end)

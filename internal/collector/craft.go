@@ -7,17 +7,17 @@ import (
 	"time"
 
 	"github.com/herrfennessey/ah-scanner/internal/config"
+	"github.com/herrfennessey/ah-scanner/internal/orderbook"
 	"github.com/herrfennessey/ah-scanner/internal/profession"
 	"github.com/herrfennessey/ah-scanner/internal/report"
 	"github.com/herrfennessey/ah-scanner/internal/store"
-	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
 // craftKeepDays is how much batch cost history is kept: the 3-day signal plus a day.
 const craftKeepDays = 4
 
 // RefreshCraft prices every recipe's batch at each Horde scan since its last point (backfilling up
-// to craftKeepDays from the auction history on a first run, like the Supply charts), prunes older
+// to craftKeepDays from the auction history on a first run), prunes older
 // points and returns the craft signal per product as of the newest scan. now and retentionDays come
 // from the caller: the collector passes the clock and its auction retention, serve -rebuild a
 // copy's newest scan and 0 (a clock-based cutoff would drop an older copy's whole history).
@@ -46,12 +46,12 @@ func RefreshCraft(ctx context.Context, st *store.Store, cfg config.Craft, house 
 	if retentionDays > 0 {
 		since = max(since, now.Unix()-int64(retentionDays)*86400)
 	}
-	times, err := supply.ScanTimes(ctx, st.DB, house, since)
+	times, err := orderbook.ScanTimes(ctx, st.DB, house, since)
 	if err != nil {
 		return nil, fmt.Errorf("craft scans: %w", err)
 	}
 	if len(times) > 0 {
-		books, err := supply.LoadBooks(ctx, st.DB, house, since, profession.Reagents())
+		books, err := orderbook.LoadBooks(ctx, st.DB, house, since, profession.Reagents())
 		if err != nil {
 			return nil, fmt.Errorf("craft books: %w", err)
 		}

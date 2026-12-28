@@ -32,6 +32,7 @@ var static embed.FS
 type Server struct {
 	Cfg   config.Config
 	Store *store.Store
+	Write *sql.DB // the Tracker's lists; everything else only reads from Store
 	Log   *slog.Logger
 	API   *blizzard.Client // character lookups for the Upgrades page; nil disables it
 
@@ -69,8 +70,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/status", s.status)
 	mux.HandleFunc("GET /api/flips", s.apiFlips)
 	mux.HandleFunc("GET /api/flips/version", s.apiFlipsVersion)
-	mux.HandleFunc("GET /api/supply", s.apiSupply)
 	mux.HandleFunc("GET /api/addon/data.lua", s.addonData)
+	mux.HandleFunc("GET /api/tracker", s.apiTracker)
+	mux.HandleFunc("GET /api/tracker/search", s.apiTrackerSearch)
+	mux.HandleFunc("POST /api/tracker", s.apiTrackerCreate)
+	mux.HandleFunc("PATCH /api/tracker/{id}", s.apiTrackerChange)
+	mux.HandleFunc("DELETE /api/tracker/{id}", s.apiTrackerDelete)
 	mux.HandleFunc("GET /api/upgrades", s.apiUpgrades)
 	mux.HandleFunc("GET /api/upgrades/specs", s.apiUpgradeSpecs)
 	mux.HandleFunc("GET /api/professions", s.apiProfessions)

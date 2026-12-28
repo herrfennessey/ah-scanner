@@ -87,6 +87,7 @@ local now = os.time()
 AHC_DATA = {v = 2, generated = now - 12 * 60, start = now, cut = {}, items = {}, minprofit = 10000,
   deals = {[2] = {nm = "Thunderwood", b = {}}}}
 dofile(dir .. "/Deals.lua")
+dofile(dir .. "/Want.lua")
 AHC.Visit = {house = 113, browse = {}, exact = {}}
 dofile(dir .. "/DealsUI.lua")
 
@@ -154,6 +155,28 @@ AHC.ShowDeals({}, {read = 50})
 eq("none found", T.empty.text, "No bargains among 50 items read")
 eq("empty shown", T.empty.shown, true)
 eq("tab plain", tabs.AHC.text, "AHC")
+
+-- What your lists need comes first; only what to buy now counts on the tab.
+local wants = {
+  {want = true, id = 6, name = "Ace of Beasts", list = "Beasts Deck", left = 1, units = 1, limit = 120000, price = 100000, state = "buy"},
+  {want = true, id = 5, name = "Two of Beasts", list = "Beasts Deck", left = 1, limit = 130000, price = 200000, state = "wait"},
+  {want = true, id = 4, name = "Living Essence", list = "Living Crown", left = 20, limit = 57000, state = "unseen"},
+}
+AHC.ShowDeals({}, {read = 50, wants = wants})
+eq("wants fill the tab", #T.box.dp.rows, 3)
+eq("wants count", tabs.AHC.text, "AHC (1)")
+eq("wants, not empty", T.empty.shown, false)
+eq("wants status", T.status.text, "Horde, data 12 min old, 50 items read, 1 to buy for your lists, 0 bargains")
+view.init(b, wants[1])
+eq("want qty", b.cells.qty.text, "1 of 1")
+eq("want limit", b.cells.limit.text, "12g")
+eq("want for", b.cells.resell.text, "for Beasts Deck")
+eq("want verdict", b.cells.profit.text, "Buy now")
+view.init(b, wants[2])
+eq("wait", b.cells.profit.text, "Wait")
+view.init(b, wants[3])
+eq("unseen price", b.cells.price.text, "-")
+eq("unseen need", b.cells.qty.text, "need 20")
 
 -- Closing the auction house clears it for the next visit.
 AHC.ShowDeals(rows, {read = 1234})

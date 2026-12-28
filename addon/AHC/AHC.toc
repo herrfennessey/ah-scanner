@@ -1,14 +1,15 @@
 ## Interface: 16001
 ## Title: AHC
-## Notes: Sell or hold on tooltips, and live deals at the AH, from your ah-scanner NUC
+## Notes: Sell or hold on tooltips, live deals and your shopping list at the AH, from your ah-scanner NUC
 ## Author: ah-scanner
-## Version: 4
+## Version: 5
 ## OptionalDeps: AHC_Data, Auctionator, Journalator, Journalator_Statistics
 ## SavedVariables: AHC_LOG
 
 Decide.lua
 Deals.lua
 Ledges.lua
+Want.lua
 AHC.lua
 Scan.lua
 Open.lua

@@ -171,25 +171,21 @@ Blizzard stats one column reproduces for 100% of each slot (`TestColumnsReproduc
 each loaded character's suffix gear is checked against them too. Trinkets, idols, thrown and
 off-hand weapons had no samples and show a range (≈).
 
-**Supply** plans Durotar Supply and Logistics hand-ins at Horde prices:
+**Tracker** is for sets you buy piece by piece, like a Darkmoon deck or a craft's materials:
 
-- **Crates for Merchant's Favor**, cheapest first: an empty Waylaid Crate plus its cheapest
-  fill bundle, divided by the Favor the sealed crate pays (raw materials 5/10/15 by tier,
-  crafted double; Artisan unknown). Fill lists come from each crate's in-game tooltip (API).
-- **Writs for reputation**, by net gold: the writ's coin pouch minus the writ and the item it
-  asks for. Rep per writ comes from the quest API (75/125/200). Each row names the customer
-  and zone; filter by world, continent or zone, with a per-zone summary. The Forged Delivery
-  Receipt (15 Favor + an empty crate → 50 rep) is shown as a benchmark, and sealed writs are
-  valued at their tier's average order.
-- **Is now a good time?** Two charts over the last 2, 7 or 30 days: the cheapest crate's gold
-  per Favor and the cheapest writ's gold per rep (with the Delivery Receipt), one point per
-  Horde scan. Each says where now sits against the period (good when cheaper than 75% of it).
-  The first run backfills the charts by rebuilding each past scan's order book from the auction
-  history (as far back as `auction_retention_days`).
-- The page is computed once after each Horde scan (`supply_cache`, `supply_history`), not per
-  request.
-- Coin pouch amounts and customers come from community guides (sources in
-  `internal/supply/data.go`); override the pouch in `config.yaml` under `supply.coin_pouch`.
+- **Start a list** from a deck (its Ace to Eight are found by name), a Leatherworking or Cooking craft
+  (one craft's materials), or any item. Tick what you have, or type how many, and what you paid.
+- **When to buy:** a piece is **Buy now** when it's listed at or under its usual price: the median of
+  its lowest price over the last day, on whichever of Horde and Blackwater is cheaper. In a replay of
+  the Beasts cards (Nov 30 – Dec 25) that beat buying the whole set at once by 10–19g on average, at
+  worst costing 30g more. Pick 3 or 7 days per list instead; 7 days fell behind when the Darkmoon Faire
+  pushed prices up.
+- It also says when the finished item costs less than the pieces you still need.
+- **Push alerts** (to `alert.url`, on unless you untick them) say when a piece you still need becomes a
+  buy: one push per list and scan. A piece stays quiet for 6 hours after, unless it gets over 10%
+  cheaper. For materials, at least a quarter of what's left must be cheap enough.
+- Lists are kept in the database (`buy_list`), so every device sees the same ones. They're the only
+  thing the web server writes, and the UI has no login: keep its port on your local network.
 
 **Professions** says what to craft now, for Leatherworking and Cooking: buy the materials at today's
 prices, craft, and list on Horde.
@@ -494,6 +490,24 @@ Nothing is bought for you.
   how long ago it was read. A new read of an item replaces the old one, and a completed full scan
   drops items it no longer finds. Results the game still shows from before you opened this auction
   house are ignored. No deals when the file is more than 6 hours old.
+
+### Your Tracker lists in the game
+
+What your Tracker lists still need comes with every sync, so a scan in the game is judged
+live: the NUC's hourly scans set the most to pay (the item's usual price, the Tracker's "Buy at or
+under"), and the addon compares what the auction house shows right now with it.
+
+- The **AHC Shopping** Auctionator shopping list, rebuilt at login and `/reload`, holds every item
+  you still need. Search it, or run a full scan.
+- The **AHC** tab lists them first: `Buy now`, `Wait`, `No usual price` (too little history) or
+  `Not seen yet`, with the live price, the most to pay and the list it's for. The tab's count includes
+  what to buy now. Items you need several of say `open item` until their listings are read; a full
+  scan opens those by itself.
+- Any tooltip of one says `AHC: Need 1 for Beasts Deck, buy up to 13g`.
+- What's in your bags or bank counts as had, so a card you just bought drops out before you tick it
+  (not while it's still in the mailbox). It isn't ticked for you on the Tracker page.
+- The lists are added as the file is downloaded, so a tick reaches the game with the next sync (every
+  15 minutes) and `/reload`. Muting a list's push alerts doesn't hide it here.
 
 ### Install
 

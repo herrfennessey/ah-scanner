@@ -81,7 +81,9 @@ judgeSoon = function()
       prune(AHC.Visit, time())
       AHC.LastDeals = AHC.Judge(AHC_DATA, AHC.Visit.house, AHC.Visit, time())
       judgeAtExpiry(AHC.LastDeals)
-      AHC.OnDeals(AHC.LastDeals, AHC.VisitInfo())
+      local info = AHC.VisitInfo()
+      info.wants = AHC.FindWants and AHC.FindWants(AHC_DATA, AHC.Visit, time(), AHC.Held) or {}
+      AHC.OnDeals(AHC.LastDeals, info)
     end)
     if not ok and print then print("AHC: " .. tostring(err)) end
   end)

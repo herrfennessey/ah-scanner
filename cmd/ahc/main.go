@@ -205,7 +205,12 @@ func run(ctx context.Context, cmd string, args []string) error {
 				return err
 			}
 			defer webStore.Close()
-			srv := &web.Server{Cfg: cfg, Store: webStore, Log: log, API: c.API}
+			webWrite, err := store.OpenWriter(cfg.DBPath())
+			if err != nil {
+				return err
+			}
+			defer webWrite.Close()
+			srv := &web.Server{Cfg: cfg, Store: webStore, Write: webWrite, Log: log, API: c.API}
 			go func() {
 				if err := srv.ListenAndServe(ctx, cfg.Listen); err != nil {
 					log.Error("web UI stopped", "err", err)
@@ -276,7 +281,12 @@ func run(ctx context.Context, cmd string, args []string) error {
 			return err
 		}
 		defer webStore.Close()
-		return (&web.Server{Cfg: cfg, Store: webStore, Log: log, API: api}).ListenAndServe(ctx, addr)
+		webWrite, err := store.OpenWriter(cfg.DBPath())
+		if err != nil {
+			return err
+		}
+		defer webWrite.Close()
+		return (&web.Server{Cfg: cfg, Store: webStore, Write: webWrite, Log: log, API: api}).ListenAndServe(ctx, addr)
 	case "backtest":
 		return runBacktest(ctx, cfg, st, f)
 	case "rollup":

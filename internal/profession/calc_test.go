@@ -3,7 +3,7 @@ package profession
 import (
 	"testing"
 
-	"github.com/herrfennessey/ah-scanner/internal/supply"
+	"github.com/herrfennessey/ah-scanner/internal/orderbook"
 )
 
 const now = 1_800_000_000
@@ -18,7 +18,7 @@ func oneRecipe(per int64) Profession {
 func market(ph *ProductHouse) *Market {
 	return &Market{
 		Now:      now,
-		Mats:     map[int64][]supply.Level{1: {{P: 100, Q: 10}, {P: 120, Q: 10}}, 2: {{P: 50, Q: 5}}},
+		Mats:     map[int64][]orderbook.Level{1: {{P: 100, Q: 10}, {P: 120, Q: 10}}, 2: {{P: 50, Q: 5}}},
 		Products: map[int64]map[int64]*ProductHouse{900: {113: ph}},
 		Vendor:   map[int64]int64{900: 100},
 		BoP:      map[int64]bool{},
@@ -40,7 +40,7 @@ func opts() Opts { return Opts{Houses: []HouseInfo{horde}, DepositRate: 0.2, Min
 func TestRowPriced(t *testing.T) {
 	ph := &ProductHouse{Seen: true, Closures: 4, BlankLo: 4, SoldLo: 4, SoldEst: 6, SoldHi: 9,
 		Sales:  []Sale{{Price: 2000, Units: 1, N: 1, Days: 1}, {Price: 2100, Units: 1, N: 1, Days: 1}, {Price: 2200, Units: 1, N: 1, Days: 1}, {Price: 9000, Units: 1, N: 1, Days: 1}},
-		Listed: []supply.Level{{P: 1900, Q: 2}, {P: 2500, Q: 3}, {P: 7000, Q: 1}}}
+		Listed: []orderbook.Level{{P: 1900, Q: 2}, {P: 2500, Q: 3}, {P: 7000, Q: 1}}}
 	r, h := row(t, oneRecipe(1), market(ph), opts())
 	// 10×100 + 4×120 for the first reagent, walked through the book, plus 50.
 	if !r.CostOK || r.Cost != 1530 {
@@ -81,7 +81,7 @@ func TestRowWindowFallback(t *testing.T) {
 func TestRowMaterialShort(t *testing.T) {
 	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 2000, Units: 1, N: 1, Days: 1}, {Price: 2000, Units: 1, N: 1, Days: 1}, {Price: 2000, Units: 1, N: 1, Days: 1}}}
 	m := market(ph)
-	m.Mats[1] = []supply.Level{{P: 100, Q: 5}}
+	m.Mats[1] = []orderbook.Level{{P: 100, Q: 5}}
 	r, h := row(t, oneRecipe(1), m, opts())
 	if r.CostOK || r.Mats[0].OK || !r.Mats[1].OK {
 		t.Errorf("mats %+v", r)
@@ -98,7 +98,7 @@ func TestRowMaterialShort(t *testing.T) {
 func TestRowMultiOutput(t *testing.T) {
 	ph := &ProductHouse{Seen: true, Sales: []Sale{{Price: 1000, Units: 1, N: 1, Days: 1}, {Price: 1000, Units: 1, N: 1, Days: 1}, {Price: 1000, Units: 1, N: 1, Days: 1}}}
 	m := market(ph)
-	m.Mats = map[int64][]supply.Level{1: {{P: 50, Q: 100}}, 2: {{P: 300, Q: 1}}} // 14×50 + 300 = 1000
+	m.Mats = map[int64][]orderbook.Level{1: {{P: 50, Q: 100}}, 2: {{P: 300, Q: 1}}} // 14×50 + 300 = 1000
 	_, h := row(t, oneRecipe(2), m, opts())
 	if h.Profit != 900 || h.Deposit != 100 || // 2×20c, raised to the 1s minimum
 		h.BreakEven != 527 {
@@ -185,7 +185,7 @@ func paidAt(price, listed int64) *ProductHouse {
 		ph.Sales = []Sale{{Price: price, Units: 3, N: 3, Days: 1}}
 	}
 	if listed > 0 {
-		ph.Listed = []supply.Level{{P: listed, Q: 1}}
+		ph.Listed = []orderbook.Level{{P: listed, Q: 1}}
 	}
 	return ph
 }
@@ -237,7 +237,7 @@ func TestCostCraftsUnlistedMaterial(t *testing.T) {
 	p.Recipes = append(p.Recipes, Recipe{Item: 1, Per: 1, Reagents: []Reagent{{Item: 3, Qty: 2}}})
 	m := market(paidAt(3000, 0))
 	delete(m.Mats, 1)
-	m.Mats[3] = []supply.Level{{P: 40, Q: 100}}
+	m.Mats[3] = []orderbook.Level{{P: 40, Q: 100}}
 	r := Rows(p, m, opts())[0]
 	if !r.CostOK || !r.CostCrafts || r.Cost != 14*2*40+50 || r.Verdict != "craft" || r.Mats[0].OK {
 		t.Errorf("%+v", r)
