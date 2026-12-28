@@ -14,6 +14,7 @@ const (
 	bargainFresh = 15 * time.Minute // older prices aren't worth a push
 	bargainQuiet = 6 * time.Hour    // one push per item in this long...
 	bargainDrop  = 0.90             // ...unless it falls this far under the price last pushed
+	bargainFails = 2                // failed pushes a scan: a dead endpoint costs a timeout each
 )
 
 type bargain struct {
@@ -53,12 +54,18 @@ func (c *Collector) alertBargains(ctx context.Context, now time.Time) {
 		c.Log.Error("tracker alerts", "err", err)
 		return
 	}
+	failed := 0
 	for _, v := range views {
-		c.sendBargains(ctx, v, now)
+		if err := c.sendBargains(ctx, v, now); err != nil {
+			if failed++; failed == bargainFails {
+				return // the rest is retried after the next scan
+			}
+		}
 	}
 }
 
-func (c *Collector) sendBargains(ctx context.Context, v buylist.View, now time.Time) {
+// sendBargains pushes one list's new bargains. An undelivered one is logged and returned.
+func (c *Collector) sendBargains(ctx context.Context, v buylist.View, now time.Time) error {
 	if c.bargains == nil {
 		c.bargains = map[[2]int64]bargain{}
 	}
@@ -82,7 +89,7 @@ func (c *Collector) sendBargains(ctx context.Context, v buylist.View, now time.T
 		fresh = append(fresh, r)
 	}
 	if len(fresh) == 0 {
-		return
+		return nil
 	}
 	var names, lines []string
 	for _, r := range fresh {
@@ -104,12 +111,13 @@ func (c *Collector) sendBargains(ctx context.Context, v buylist.View, now time.T
 	body := fmt.Sprintf("%s\n%s: %d of %d still to get.", strings.Join(lines, "\n"), v.Name, v.Remaining, len(v.Rows))
 	if err := c.push(ctx, Push{Title: title, Priority: 4, Tags: []string{"shopping_cart"}, Page: "#/tracker", Body: body}); err != nil {
 		c.Log.Warn("tracker alert not delivered, will retry after the next scan", "list", v.Name, "err", err)
-		return
+		return err
 	}
 	for _, r := range fresh {
 		c.bargains[[2]int64{v.ID, r.Item.Item}] = bargain{now, r.Best}
 	}
 	c.Log.Info("tracker alert", "list", v.Name, "items", len(fresh))
+	return nil
 }
 
 func houseName(faction string) string {

@@ -22,7 +22,8 @@ const (
 	// a 7-day median fell behind once a Darkmoon Faire pushed prices up.
 	DefaultHours = 24
 	chartDays    = 7
-	minPoints    = 6 // fewer scans than this say nothing about a usual price
+	staleBehind  = 2 * 3600 // a house this many seconds behind the other has a stalled feed
+	minPoints    = 6        // fewer scans than this say nothing about a usual price
 	maxItems     = 60
 	maxUnits     = 100_000
 	maxPaid      = 1_000_000_000_000
@@ -275,8 +276,17 @@ func priceItem(it Item, info orderbook.ItemInfo, hist []point, houses []House, b
 		house int
 		orderbook.Level
 	}
+	// A stalled feed's listings stay open in the database. Next to a house with current prices they'd
+	// pass for buyable, and hide its bargains, so they're left out.
+	var newest int64
+	for _, t := range seen {
+		newest = max(newest, t)
+	}
 	var lots []lot
-	for i := range houses {
+	for i, h := range houses {
+		if newest-seen[h.ID] > staleBehind {
+			continue
+		}
 		for _, l := range books[i][it.Item] {
 			lots = append(lots, lot{i, l})
 		}

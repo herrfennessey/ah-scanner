@@ -176,3 +176,33 @@ func TestNoAlertForOldDataFetchedNow(t *testing.T) {
 		}
 	}
 }
+
+// Alerts go out before the flips are refreshed, so a dead endpoint must not cost a timeout per list.
+func TestDeadEndpointStopsBargains(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "ahc.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx, now := context.Background(), time.Now()
+	st.SetItem(ctx, store.Item{ID: 7, Name: "Ace of Beasts"})
+	for h := int64(10); h >= 0; h-- {
+		at := now.Unix() - h*3600 - 60
+		if _, err := st.ApplySnapshot(ctx, store.Snapshot{HouseID: 113, Kind: listing.Gear, FetchedAt: at, SHA256: fmt.Sprint(at)},
+			[]listing.Listing{{AuctionID: 1, ItemID: 7, Quantity: 1, UnitPrice: 100, Buyout: 100, TimeLeft: listing.Long}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 5 {
+		if _, err := buylist.Create(ctx, st.DB, buylist.List{Name: "Deck", Items: []buylist.Item{{Item: 7, Need: 1}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv, got := fakeNtfy(t, http.StatusInternalServerError)
+	c := failingCollector(srv.URL)
+	c.Store, c.Houses = st, []House{{ID: 113, Faction: "horde", Cut: 0.05}}
+	c.alertBargains(ctx, now)
+	if len(*got) != bargainFails {
+		t.Fatalf("%d sends, want %d", len(*got), bargainFails)
+	}
+}

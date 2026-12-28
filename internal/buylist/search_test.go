@@ -22,7 +22,7 @@ func TestSearchFindsUnlistedItems(t *testing.T) {
 	}
 	names := func(q string) (out []string) {
 		t.Helper()
-		hits, err := Search(ctx, st.DB, houses, q)
+		hits, err := Search(ctx, st.DB, houses, q, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -31,7 +31,7 @@ func TestSearchFindsUnlistedItems(t *testing.T) {
 		}
 		return out
 	}
-	hits, err := Search(ctx, st.DB, houses, "THREAD")
+	hits, err := Search(ctx, st.DB, houses, "THREAD", true)
 	if err != nil || len(hits) < 4 {
 		t.Fatalf("%+v %v", hits, err)
 	}
@@ -60,12 +60,31 @@ func TestSearchFindsUnlistedItems(t *testing.T) {
 // A craft nobody has ever listed isn't in the item table, only in the recipes.
 func TestTrackACraftNeverSeen(t *testing.T) {
 	st := open(t)
-	hits, err := Search(ctx, st.DB, houses, "living crown")
+	hits, err := Search(ctx, st.DB, houses, "living crown", true)
 	if err != nil || len(hits) != 1 || hits[0].ID != 252561 {
 		t.Fatalf("%+v %v", hits, err)
 	}
 	l, err := New(ctx, st.DB, 252561)
 	if err != nil || l.Name != "Living Crown" || len(l.Items) != 7 {
 		t.Fatalf("%+v %v", l, err)
+	}
+}
+
+// Wild Leather gear is only ever listed with random suffixes, but its materials can be collected.
+func TestSearchSuffixedCraftOnlyForANewList(t *testing.T) {
+	st := open(t)
+	st.SetItem(ctx, store.Item{ID: 8211, Name: "Wild Leather Vest"})
+	if _, err := st.ApplySnapshot(ctx, store.Snapshot{HouseID: 113, Kind: listing.Gear, FetchedAt: time.Now().Unix() - 60, SHA256: "g"},
+		[]listing.Listing{{AuctionID: 9, ItemID: 8211, Variant: "of the Bear", Quantity: 1, UnitPrice: 5, Buyout: 5, TimeLeft: listing.Long}}); err != nil {
+		t.Fatal(err)
+	}
+	if hits, err := Search(ctx, st.DB, houses, "wild leather vest", true); err != nil || len(hits) != 1 || hits[0].ID != 8211 {
+		t.Errorf("new list: %+v %v", hits, err)
+	}
+	if hits, err := Search(ctx, st.DB, houses, "wild leather vest", false); err != nil || len(hits) != 0 {
+		t.Errorf("a piece for a list: %+v %v", hits, err)
+	}
+	if l, err := New(ctx, st.DB, 8211); err != nil || l.Finished != 8211 || len(l.Items) == 0 {
+		t.Errorf("materials: %+v %v", l, err)
 	}
 }

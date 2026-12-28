@@ -223,3 +223,25 @@ func TestListRoundTrip(t *testing.T) {
 		t.Errorf("deleted twice: %v", err)
 	}
 }
+
+// A house whose feed stalled keeps its last listings open: they must not hide the other's bargain.
+func TestStalledHouseIsLeftOut(t *testing.T) {
+	st := open(t)
+	now := time.Now()
+	for h := int64(15); h >= 5; h-- {
+		scan(t, st, 116, now.Unix()-h*3600, [3]int64{1, 1, 80})
+	}
+	r := one(t, st, Item{Item: 1, Need: 1}, now)
+	if r.Best != 80 || r.AsOf != now.Unix()-5*3600 {
+		t.Errorf("the only prices there are, with their age: %+v", r)
+	}
+	for h := int64(10); h >= 1; h-- {
+		scan(t, st, 113, now.Unix()-h*3600, [3]int64{1, 1, 70})
+	}
+	scan(t, st, 116, now.Unix()-4*3600, [3]int64{1, 1, 50})
+	scan(t, st, 113, now.Unix()-60, [3]int64{1, 1, 60})
+	r = one(t, st, Item{Item: 1, Need: 1}, now)
+	if r.Status != Buy || r.Best != 60 || r.Where != "horde" || r.AsOf != now.Unix()-60 {
+		t.Errorf("%+v", r)
+	}
+}

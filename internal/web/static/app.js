@@ -1255,10 +1255,12 @@ function trackRow(l, r) {
     ? `<label class="track-tick"><input type="checkbox" data-have ${done ? "checked" : ""} aria-label="I have ${esc(r.name)}"></label> <span class="track-qty">of <input type="number" min="1" step="1" value="1" data-need aria-label="How many ${esc(r.name)} you need"></span>`
     : `<span class="track-qty"><input type="number" min="0" step="1" value="${r.have}" data-have-n aria-label="How many ${esc(r.name)} you have"> / <input type="number" min="1" step="1" value="${r.need}" data-need aria-label="How many ${esc(r.name)} you need"></span>`;
   const offers = r.offers.map((o) => r.need > 1 ? `${count(o.units)} on ${factionName(o.faction)} up to ${plain(o.up_to)}` : `on ${factionName(o.faction)}`).join(", ");
+  // Prices come hourly; older ones (a stalled feed) say so rather than passing for current.
+  const old = r.best && Date.now() / 1000 - r.as_of > 2 * 3600 ? `<span class="sub-num">${r.as_of ? ago(r.as_of) : "over a week old"}</span>` : "";
   return `<tr class="${done ? "track-done" : ""}" data-item="${r.item}">
     <td>${have}</td>
     <td>${hordeItem({ [r.item]: r }, r.item)}</td>
-    <td data-label="Now">${done ? "—" : `${money(r.best)}${r.best && r.where !== "horde" ? ` <span class="sub-num">${factionName(r.where)}</span>` : ""}`}</td>
+    <td data-label="Now">${done ? "—" : `${money(r.best)}${r.best && r.where !== "horde" ? ` <span class="sub-num">${factionName(r.where)}</span>` : ""}${old}`}</td>
     <td data-label="Buy at or under">${done ? "—" : money(r.usual)}</td>
     <td data-label="Verdict">${done ? `<span class="fine">Got it</span>` : `<span class="track-tag ${cls}" title="${esc(why)}">${label}</span>${offers ? `<span class="sub-num">${offers}</span>` : ""}`}</td>
     <td data-label="You paid"><input class="track-paid" inputmode="decimal" value="${goldInput(r.paid)}" placeholder="–" data-paid aria-label="Gold paid for ${esc(r.name)}"> g</td>
@@ -1323,18 +1325,27 @@ function renderTracker() {
     $("#track-decks").innerHTML = d.decks.length ? `<span class="fine">Start a deck:</span> ${d.decks.map((k) => `<button type="button" class="chip" data-new="${k.id}">${esc(k.name)}</button>`).join("")}` : "";
     draw();
   };
-  // A redraw replaces the inputs, so it waits until nobody is typing in one.
-  let waiting = false;
+  // A redraw replaces the inputs and buttons, so it waits until nobody is typing in one or pressing one:
+  // pressing Remove right after typing an amount saves the amount, and that redraw would eat the click.
+  let waiting = false, pressed = false;
   const typing = () => {
     const a = document.activeElement;
     return out.contains(a) && (a.matches("input:not([type=checkbox])") || !!a.closest(".track-find"));
   };
   const draw = () => {
-    waiting = typing();
+    waiting = pressed || typing();
     if (!waiting) out.innerHTML = d.lists.map((l) => trackList(l, d.alerts)).join("") || emptyState("No lists yet", "Start a deck below, or search for what you're building.");
   };
   // Not at once: leaving an input by clicking a button must not replace that button mid-click.
   out.addEventListener("focusout", () => setTimeout(() => { if (waiting && alive()) draw(); }, 300));
+  // Not a select: its own popup can swallow the release.
+  out.addEventListener("pointerdown", (e) => { pressed = !e.target.closest("select"); });
+  const release = () => {
+    if (!alive()) { document.removeEventListener("pointerup", release); document.removeEventListener("pointercancel", release); return; }
+    if (pressed) setTimeout(() => { pressed = false; if (waiting && alive()) draw(); }, 50); // after its click
+  };
+  document.addEventListener("pointerup", release);
+  document.addEventListener("pointercancel", release);
   // Every change is saved on the server, then the lists are priced again.
   const act = async (fn) => {
     err.hidden = true;
@@ -1373,7 +1384,7 @@ function renderTracker() {
     if (q.length < 2) { hits.hidden = true; return; }
     timer = setTimeout(async () => {
       let rows = [];
-      try { rows = (await api(`/api/tracker/search?${new URLSearchParams({ q })}`)).rows || []; } catch { /* shown as no match */ }
+      try { rows = (await api(`/api/tracker/search?${new URLSearchParams(box.dataset.find === "new" ? { q, new: 1 } : { q })}`)).rows || []; } catch { /* shown as no match */ }
       if (n !== find || !alive()) return;
       hits.innerHTML = rows.map((r) => `<button type="button" data-pick="${r.id}">${icon({ ...r, id: 0 })}<span class="q${r.quality}">${esc(r.name)}</span>${r.where && r.where !== "horde" ? `<span class="sub-num">${factionName(r.where)}</span>` : ""}${r.min ? money(r.min) : `<span class="money fine">not listed</span>`}</button>`).join("") || `<p class="fine">No item matches</p>`;
       hits.hidden = false;

@@ -37,14 +37,15 @@ func (s *Server) buyHouses(ctx context.Context) ([]buylist.House, error) {
 	return out, nil
 }
 
-// apiTrackerSearch finds items to track by name (?q=), listed now or not.
+// apiTrackerSearch finds items to track by name (?q=), listed now or not. &new=1 is for starting a list, which
+// can also be for a craft that comes with random suffixes.
 func (s *Server) apiTrackerSearch(w http.ResponseWriter, r *http.Request) {
 	houses, err := s.buyHouses(r.Context())
 	if err != nil {
 		fail(w, 500, err)
 		return
 	}
-	hits, err := buylist.Search(r.Context(), s.Store.DB, houses, r.URL.Query().Get("q"))
+	hits, err := buylist.Search(r.Context(), s.Store.DB, houses, r.URL.Query().Get("q"), r.URL.Query().Get("new") == "1")
 	if err != nil {
 		fail(w, 500, err)
 		return

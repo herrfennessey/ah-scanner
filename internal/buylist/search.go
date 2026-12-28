@@ -35,7 +35,9 @@ func recipeFor(item int64) (profession.Recipe, bool) {
 
 // Search finds items by name among everything ever seen and every known craft, listed now or not.
 // Best match first: the exact name, names starting with it, then the rest; listed ones first in each.
-func Search(ctx context.Context, db *sql.DB, houses []House, q string) ([]Hit, error) {
+// Random-suffix gear is left out, except, with crafts, what a known recipe makes: a new list for it
+// tracks the materials.
+func Search(ctx context.Context, db *sql.DB, houses []House, q string, crafts bool) ([]Hit, error) {
 	q = strings.ToLower(strings.TrimSpace(q))
 	out := []Hit{}
 	if q == "" {
@@ -111,7 +113,9 @@ func Search(ctx context.Context, db *sql.DB, houses []House, q string) ([]Hit, e
 			return nil, err
 		}
 		if suffixed {
-			continue
+			if _, ok := recipeFor(h.ID); !ok || !crafts {
+				continue
+			}
 		}
 		if kept = append(kept, h); len(kept) == maxHits {
 			break
