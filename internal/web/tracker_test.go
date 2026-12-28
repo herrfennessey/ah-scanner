@@ -1,11 +1,14 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/herrfennessey/ah-scanner/internal/buylist"
 )
 
 func TestTrackerAPI(t *testing.T) {
@@ -63,5 +66,46 @@ func TestTrackerAPI(t *testing.T) {
 	}
 	if code, _ := do("DELETE", "/api/tracker/1", "", ""); code != 404 {
 		t.Errorf("delete again: %d", code)
+	}
+}
+
+// The addon file carries what's still needed as of the request, not the last scan.
+func TestAddonDataCarriesTheShoppingList(t *testing.T) {
+	srv, st := fixture(t, "")
+	if err := st.SaveAddonCache(context.Background(), 1, []byte("AHC_DATA = {\nv=2,\n}\n")); err != nil {
+		t.Fatal(err)
+	}
+	get := func() string {
+		t.Helper()
+		res, err := http.Get(srv.URL + "/api/addon/data.lua")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return string(b)
+	}
+	if got := get(); got != "AHC_DATA = {\nv=2,\n}\n" {
+		t.Errorf("no lists: %q", got)
+	}
+	add := func(l buylist.List) int64 {
+		t.Helper()
+		id, err := buylist.Create(context.Background(), st.DB, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	id := add(buylist.List{Name: "Potions", Items: []buylist.Item{{Item: 7069, Need: 5, Have: 2}}})
+	add(buylist.List{Name: `My "set"`, Items: []buylist.Item{{Item: 7069, Need: 1}}})
+	want := "AHC_DATA = {\nv=2,\nwants={\n[7069]={nm=\"Elemental Air\",f=\"Potions, My \\\"set\\\"\",n=6,l=4,u=0},\n},\n}\n"
+	if got := get(); got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	if err := buylist.Update(context.Background(), st.DB, id, func(l *buylist.List) error { l.Items[0].Have = 5; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); !strings.Contains(got, `f="My \"set\"",n=1,l=1,`) {
+		t.Errorf("ticked off: %q", got)
 	}
 }

@@ -66,6 +66,12 @@ local function hasSellLine(tip)
   return false
 end
 
+-- AHC.Held: how many of an item you have in your bags and bank.
+function AHC.Held(id)
+  local f = (C_Item and C_Item.GetItemCount) or GetItemCount
+  return f and f(id, true) or 0
+end
+
 -- inBags counts the item in your bags (and bank): the line is for things you hold, not vendor,
 -- loot or chat-link tooltips.
 local function inBags(id)
@@ -91,6 +97,16 @@ local function craftLine(tip, id)
   return false
 end
 
+-- wantLine adds what you still need of an item for your Tracker lists, on any of its tooltips.
+local function wantLine(tip, id)
+  local line = AHC.WantLine and AHC.WantLine(AHC_DATA, id, time(), AHC.Held)
+  if line and not hasLine(tip, "AHC: Need ") then
+    tip:AddLine(line, 0.5, 1, 0.5)
+    return true
+  end
+  return false
+end
+
 local function annotate(tip, itemLink)
   if not tip or not itemLink or not AHC_DATA then return end
   local id = tonumber(itemLink:match("item:(%d+)"))
@@ -109,6 +125,7 @@ local function annotate(tip, itemLink)
     end
   end
   if craftLine(tip, id) then shown = true end
+  if wantLine(tip, id) then shown = true end
   if shown then tip:Show() end
 end
 

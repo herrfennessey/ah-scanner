@@ -491,6 +491,24 @@ Nothing is bought for you.
   drops items it no longer finds. Results the game still shows from before you opened this auction
   house are ignored. No deals when the file is more than 6 hours old.
 
+### Your Tracker lists in the game
+
+What your Tracker lists still need comes with every sync, so a scan in the game is judged
+live: the NUC's hourly scans set the most to pay (the item's usual price, the Tracker's "Buy at or
+under"), and the addon compares what the auction house shows right now with it.
+
+- The **AHC Shopping** Auctionator shopping list, rebuilt at login and `/reload`, holds every item
+  you still need. Search it, or run a full scan.
+- The **AHC** tab lists them first: `Buy now`, `Wait`, `No usual price` (too little history) or
+  `Not seen yet`, with the live price, the most to pay and the list it's for. The tab's count includes
+  what to buy now. Items you need several of say `open item` until their listings are read; a full
+  scan opens those by itself.
+- Any tooltip of one says `AHC: Need 1 for Beasts Deck, buy up to 13g`.
+- What's in your bags or bank counts as had, so a card you just bought drops out before you tick it
+  (not while it's still in the mailbox). It isn't ticked for you on the Tracker page.
+- The lists are added as the file is downloaded, so a tick reaches the game with the next sync (every
+  15 minutes) and `/reload`. Muting a list's push alerts doesn't hide it here.
+
 ### Install
 
 Addons can't use the network, so like TSM's and WeakAuras' desktop apps, `ahc` runs outside the
