@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/herrfennessey/ah-scanner/internal/orderbook"
 	"github.com/herrfennessey/ah-scanner/internal/store"
-	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
 // CraftVersion is the batch costing's version: bump it when BatchCost or CraftPoint price batches
@@ -36,7 +36,7 @@ const (
 // or partly both at the same scan, whichever makes the whole batch cheapest: every combination is
 // tried, so crafting one material never uses up listings another needs when buying it would cover
 // the batch. One that can be neither bought nor crafted makes the batch unbuyable. books is not changed.
-func BatchCost(books map[int64][]supply.Level, r Recipe, crafts int64, byItem map[int64]Recipe) (int64, bool) {
+func BatchCost(books map[int64][]orderbook.Level, r Recipe, crafts int64, byItem map[int64]Recipe) (int64, bool) {
 	b := batchBook{lv: books} // options only ever take from a clone
 	var best int64
 	found := false
@@ -51,11 +51,11 @@ func BatchCost(books map[int64][]supply.Level, r Recipe, crafts int64, byItem ma
 // batchBook is the books as a batch uses them up. take replaces an item's levels instead of
 // changing them, so a clone shares every level slice it hasn't taken from.
 type batchBook struct {
-	lv map[int64][]supply.Level
+	lv map[int64][]orderbook.Level
 }
 
 func (b batchBook) clone() batchBook {
-	c := batchBook{lv: make(map[int64][]supply.Level, len(b.lv))}
+	c := batchBook{lv: make(map[int64][]orderbook.Level, len(b.lv))}
 	for k, v := range b.lv {
 		c.lv[k] = v
 	}
@@ -83,7 +83,7 @@ func (b batchBook) take(item, units int64) (int64, bool) {
 	if left > 0 {
 		return 0, false
 	}
-	rest := append([]supply.Level(nil), lv[n-1:]...)
+	rest := append([]orderbook.Level(nil), lv[n-1:]...)
 	used := units
 	for _, l := range lv[:n-1] {
 		used -= l.Q
@@ -290,7 +290,7 @@ func Timings(points []store.CraftPoint, crafts func(prof string) int64) (map[int
 
 // CraftPoint prices every timed recipe's batch in one scan's books, as craft_history stores it:
 // {product id: copper, -1 = not buyable}. BoP products are left out (they can't be sold).
-func CraftPoint(books map[int64][]supply.Level, crafts func(prof string) int64) ([]byte, error) {
+func CraftPoint(books map[int64][]orderbook.Level, crafts func(prof string) int64) ([]byte, error) {
 	byItem := map[int64]Recipe{}
 	for _, p := range All() {
 		for _, r := range p.Recipes {

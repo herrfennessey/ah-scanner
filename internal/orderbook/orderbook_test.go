@@ -1,4 +1,4 @@
-package supply
+package orderbook
 
 import (
 	"context"
@@ -43,5 +43,15 @@ func TestBooksAt(t *testing.T) {
 	}
 	if _, ok := b.At(4600)[4304]; ok {
 		t.Error("an item not asked for is in the books")
+	}
+}
+
+func TestBuyCost(t *testing.T) {
+	book := []Level{{100, 5}, {200, 10}}
+	if c, ok := BuyCost(book, 8); !ok || c != 1100 {
+		t.Fatalf("8 units: %d %v", c, ok)
+	}
+	if _, ok := BuyCost(book, 20); ok {
+		t.Fatal("20 units should not be coverable")
 	}
 }

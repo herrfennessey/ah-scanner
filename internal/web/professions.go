@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/herrfennessey/ah-scanner/internal/orderbook"
 	"github.com/herrfennessey/ah-scanner/internal/profession"
-	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
 // maxMinProfit bounds the minimum profit (100,000g), far above any craft and far below overflow.
@@ -26,18 +26,18 @@ type professionInfo struct {
 }
 
 type professionView struct {
-	Profession   string                    `json:"profession"`
-	Name         string                    `json:"name"`
-	ClientBuild  string                    `json:"client_build"`
-	APIBuild     string                    `json:"api_build"`
-	Houses       []profession.HouseInfo    `json:"houses"`
-	DepositHours int                       `json:"deposit_hours"`
-	DepositRate  float64                   `json:"deposit_rate"` // of vendor price, before the house multiplier
-	Min          int64                     `json:"min"`          // profit a craft must make, copper
-	Recovery     profession.Odds           `json:"recovery"`     // how often a dipped price came back
-	AsOf         int64                     `json:"as_of"`
-	Rows         []profession.Row          `json:"rows"`
-	Items        map[int64]supply.ItemInfo `json:"items"`
+	Profession   string                       `json:"profession"`
+	Name         string                       `json:"name"`
+	ClientBuild  string                       `json:"client_build"`
+	APIBuild     string                       `json:"api_build"`
+	Houses       []profession.HouseInfo       `json:"houses"`
+	DepositHours int                          `json:"deposit_hours"`
+	DepositRate  float64                      `json:"deposit_rate"` // of vendor price, before the house multiplier
+	Min          int64                        `json:"min"`          // profit a craft must make, copper
+	Recovery     profession.Odds              `json:"recovery"`     // how often a dipped price came back
+	AsOf         int64                        `json:"as_of"`
+	Rows         []profession.Row             `json:"rows"`
+	Items        map[int64]orderbook.ItemInfo `json:"items"`
 }
 
 // apiProfessions lists the professions with a catalogue, or prices one (?prof=leatherworking,

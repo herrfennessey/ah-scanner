@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/herrfennessey/ah-scanner/internal/orderbook"
 	"github.com/herrfennessey/ah-scanner/internal/report"
-	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
 // volumeDays is the window volume is averaged over, saleDays the one purchases are read over.
@@ -23,8 +23,8 @@ const (
 // closures and daily volume. Windows end at now, which should be the newest scan, so a copy of
 // the database prices as of its own data. It returns houses with AsOf, Days and Partial set.
 func Load(ctx context.Context, db *sql.DB, p Profession, mats int64, houses []HouseInfo, now time.Time) (*Market, []HouseInfo, error) {
-	m := &Market{Now: now.Unix(), Mats: map[int64][]supply.Level{}, Products: map[int64]map[int64]*ProductHouse{},
-		Vendor: map[int64]int64{}, BoP: map[int64]bool{}, Variable: map[int64]bool{}, Names: map[int64]string{}, Info: map[int64]supply.ItemInfo{}}
+	m := &Market{Now: now.Unix(), Mats: map[int64][]orderbook.Level{}, Products: map[int64]map[int64]*ProductHouse{},
+		Vendor: map[int64]int64{}, BoP: map[int64]bool{}, Variable: map[int64]bool{}, Names: map[int64]string{}, Info: map[int64]orderbook.ItemInfo{}}
 	reagentSet, productSet, allSet := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
 	for _, r := range p.Recipes {
 		productSet[r.Item], allSet[r.Item] = true, true
@@ -38,7 +38,7 @@ func Load(ctx context.Context, db *sql.DB, p Profession, mats int64, houses []Ho
 		WHERE house_id=? AND closed_at IS NULL AND unit_price>0 AND variant='' AND item_id IN (SELECT value FROM json_each(?))
 		GROUP BY item_id, unit_price ORDER BY item_id, unit_price`, []any{mats, reagents}, func(r *sql.Rows) error {
 		var id int64
-		var l supply.Level
+		var l orderbook.Level
 		if err := r.Scan(&id, &l.P, &l.Q); err != nil {
 			return err
 		}
@@ -57,7 +57,7 @@ func Load(ctx context.Context, db *sql.DB, p Profession, mats int64, houses []Ho
 			return err
 		}
 		m.Names[id], m.Vendor[id], m.BoP[id] = name, sell, bind == "ON_ACQUIRE"
-		m.Info[id] = supply.ItemInfo{Name: name, Icon: icon, Quality: quality}
+		m.Info[id] = orderbook.ItemInfo{Name: name, Icon: icon, Quality: quality}
 		return nil
 	}); err != nil {
 		return nil, nil, fmt.Errorf("items: %w", err)
@@ -164,7 +164,7 @@ func loadHouse(ctx context.Context, db *sql.DB, h HouseInfo, productSet map[int6
 		WHERE house_id=? AND closed_at IS NULL AND unit_price>0 AND variant='' AND item_id IN (SELECT value FROM json_each(?))
 		GROUP BY item_id, unit_price ORDER BY item_id, unit_price`, []any{h.ID, products}, func(r *sql.Rows) error {
 		var id int64
-		var l supply.Level
+		var l orderbook.Level
 		if err := r.Scan(&id, &l.P, &l.Q); err != nil {
 			return err
 		}

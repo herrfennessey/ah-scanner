@@ -3,8 +3,8 @@ package profession
 import (
 	"math"
 
+	"github.com/herrfennessey/ah-scanner/internal/orderbook"
 	"github.com/herrfennessey/ah-scanner/internal/report"
-	"github.com/herrfennessey/ah-scanner/internal/supply"
 )
 
 // Sale is N tracker-classified purchases of a product at one unit price.
@@ -19,7 +19,7 @@ type Sale struct {
 // item (no random suffix), and volume per day over the window across every variant.
 type ProductHouse struct {
 	Sales                   []Sale             // last 14 days, plain variant
-	Listed                  []supply.Level     // open listings, plain variant, cheapest first
+	Listed                  []orderbook.Level  // open listings, plain variant, cheapest first
 	BlankLo                 float64            // sold per day (tracker's lower bound), plain variant
 	SoldLo, SoldEst, SoldHi float64            // sold per day, all variants
 	Variants                map[string]float64 // suffixed variant → sold per day (lower bound)
@@ -43,13 +43,13 @@ type HouseInfo struct {
 // Market is everything Rows needs, loaded by Load.
 type Market struct {
 	Now      int64
-	Mats     map[int64][]supply.Level          // Horde order book per reagent, cheapest first
+	Mats     map[int64][]orderbook.Level       // Horde order book per reagent, cheapest first
 	Products map[int64]map[int64]*ProductHouse // product item → house id → market
 	Vendor   map[int64]int64                   // vendor sell price per unit
 	BoP      map[int64]bool                    // binds on pickup, from the item's API tooltip
 	Variable map[int64]bool                    // ever seen under more than one variant, or only a suffixed one
 	Names    map[int64]string
-	Info     map[int64]supply.ItemInfo // name, icon and quality for the page
+	Info     map[int64]orderbook.ItemInfo // name, icon and quality for the page
 }
 
 // Opts sets the houses and the money rules.
@@ -162,7 +162,7 @@ func Rows(p Profession, m *Market, o Opts) []Row {
 	for _, rc := range p.Recipes {
 		r := Row{Recipe: rc, Green: rc.Green(), CostOK: true, Vendor: m.Vendor[rc.Item]}
 		for _, x := range rc.Reagents {
-			c, ok := supply.BuyCost(m.Mats[x.Item], x.Qty)
+			c, ok := orderbook.BuyCost(m.Mats[x.Item], x.Qty)
 			r.Mats = append(r.Mats, MatLine{Item: x.Item, Name: m.Names[x.Item], Qty: x.Qty, Cost: c, OK: ok})
 			r.Cost += c
 			r.CostOK = r.CostOK && ok

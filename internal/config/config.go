@@ -59,13 +59,6 @@ func (h House) DepositMult() float64 {
 	return 1
 }
 
-// Supply tunes the Durotar Supply and Logistics planner.
-type Supply struct {
-	// CoinPouch overrides the copper a Craftsman's Writ's Coin Pouch is assumed to hold, by tier
-	// (journeyman, expert, artisan). The API doesn't say; defaults are guide estimates.
-	CoinPouch map[string]int64 `yaml:"coin_pouch"`
-}
-
 // Craft sizes the batches the Professions page compares with their past cost: every material for
 // this many crafts, bought at one moment.
 type Craft struct {
@@ -156,8 +149,7 @@ type Config struct {
 
 	Alert Alert `yaml:"alert"`
 
-	Supply Supply `yaml:"supply"`
-	Craft  Craft  `yaml:"craft"`
+	Craft Craft `yaml:"craft"`
 
 	Listen string `yaml:"listen"` // address for the web UI and /mcp, e.g. ":4653"; empty = neither
 

@@ -62,16 +62,13 @@ CREATE TABLE IF NOT EXISTS flip_history (computed_at INTEGER PRIMARY KEY, source
 -- one-off markers (e.g. completed backfills)
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 
--- reputation each Craftsman's Writ's daily quest pays (quest API), fetched once per writ.
-CREATE TABLE IF NOT EXISTS writ_quest (item_id INTEGER PRIMARY KEY, quest_id INT, rep INT, fetched_at INT);
-
--- Supply page data, recomputed after each Horde publish (single row)
-CREATE TABLE IF NOT EXISTS supply_cache (id INTEGER PRIMARY KEY CHECK (id = 1), computed_at INT, data BLOB);
 -- The in-game addon's Data.lua (report.AddonData.Lua), rebuilt after each publish.
 CREATE TABLE IF NOT EXISTS addon_cache (id INTEGER PRIMARY KEY CHECK (id = 1), computed_at INT, data BLOB);
 
--- best price of each Supply route at every scan, for the Supply charts (one JSON point per scan)
-CREATE TABLE IF NOT EXISTS supply_history (house_id INT, ts INT, data TEXT, PRIMARY KEY (house_id, ts));
 -- each scan's whole-batch material cost per craftable product (JSON {product id: copper, -1 = the
 -- listings couldn't cover it}), a few days, for the Professions page's "craft now" signal.
 CREATE TABLE IF NOT EXISTS craft_history (house_id INT, ts INT, data TEXT, PRIMARY KEY (house_id, ts));
+
+-- what the player is collecting on the Tracker page, one JSON buylist.List per row. The only table
+-- the web server writes.
+CREATE TABLE IF NOT EXISTS buy_list (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT);

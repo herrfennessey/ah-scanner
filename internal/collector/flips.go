@@ -20,11 +20,22 @@ func (c *Collector) FlipHouses() []report.FlipHouse {
 	return out
 }
 
-// RefreshAfterPublish brings today's daily rows up to date and precomputes the flip inputs, the
-// addon file and the Supply page, so the pages and MCP answer instantly from fresh data. Runs after every batch
+// HordeHouse is the tracked Horde house, or 0. Crafting materials are bought there.
+func (c *Collector) HordeHouse() int64 {
+	for _, h := range c.Houses {
+		if h.Faction == "horde" && !h.ViewOnly && !h.PriceOnly {
+			return h.ID
+		}
+	}
+	return 0
+}
+
+// RefreshAfterPublish brings today's daily rows up to date and precomputes the flip inputs and
+// the addon file, so the pages and MCP answer instantly from fresh data. Runs after every batch
 // with new data.
 func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 	start := time.Now()
+	c.alertBargains(ctx, start) // first: a cheap card is often gone within the hour
 	local := start.In(rollup.Berlin)
 	if _, err := rollup.Range(ctx, c.Store.DB, local, local, rollup.Options{AmbiguousWeight: c.Cfg.AmbiguousWeight}); err != nil {
 		return fmt.Errorf("rollup: %w", err)
@@ -61,7 +72,7 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 	}
 	c.Log.Info("flips refreshed", "items", len(in.Items), "bytes", len(b), "took", time.Since(start).Round(time.Millisecond))
 	// Like the addon file, the craft history and verdicts are side products: a failure is only logged.
-	if house := c.SupplyHouse(); house != 0 {
+	if house := c.HordeHouse(); house != 0 {
 		cs := time.Now()
 		now := time.Now()
 		// The materials' cost history, for the Professions page.
@@ -76,11 +87,11 @@ func (c *Collector) RefreshAfterPublish(ctx context.Context) error {
 			c.Log.Info("craft refreshed", "products", len(c.crafts), "took", time.Since(cs).Round(time.Millisecond))
 		}
 	}
-	// The addon file is a side product: a failure is logged so it never holds up the Supply page.
+	// The addon file is a side product: a failure is only logged.
 	if err := c.RefreshAddon(ctx, deals); err != nil {
 		c.Log.Error("addon refresh", "err", err)
 	}
-	return c.RefreshSupply(ctx)
+	return nil
 }
 
 // refresh runs RefreshAfterPublish from the collect loops, where a failure is only logged.

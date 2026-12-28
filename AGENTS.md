@@ -1,8 +1,8 @@
 # ah-scanner (`ahc`)
 
 WoW Forever auction house collector: one Go binary, one SQLite file, one Docker container on
-the NUC. README.md explains what it does, the domain rules (flips, plays, styles, sell-through,
-Supply) and how it's deployed; read the relevant section before changing a rule.
+the NUC. README.md explains what it does, the domain rules (flips, plays, styles, sell-through)
+and how it's deployed; read the relevant section before changing a rule.
 
 ## Commands
 
@@ -76,8 +76,8 @@ backup.
 
 **Precompute after every publish** (`collector.RefreshAfterPublish`): updates today's `item_daily`
 (`rollup`), builds `report.BuildFlipInputs` (the expensive evidence) and stores it as JSON in
-`flip_cache`, then rebuilds the Supply page into `supply_cache` / `supply_history`. Readers never
-recompute this per request.
+`flip_cache`, then the craft history and the addon file. Readers never recompute this per request.
+Before all that it pushes alerts for Tracker lists (`buylist.Price`, the same judging as the page).
 
 **Flip planning is two stages** (`internal/report/flips.go`): `BuildFlipInputs` (heavy, DB, after
 each scan) and `PlanFlips` (pure, no DB, per request: applies gold, style and plays). Keep DB access
@@ -87,20 +87,22 @@ really paid afterwards.
 
 **Readers**: `internal/web` serves the UI (`static/` embedded via `go:embed`, vanilla JS in
 `app.js`), a JSON API and read-only MCP tools (`mcp.go`) from the same server; `internal/report`
-also renders the CLI reports. The collector is the only DB writer (WAL mode); everything else reads.
+also renders the CLI reports. The collector is the only DB writer (WAL mode); everything else
+reads, except the Tracker page, which saves its lists in `buy_list`.
 
 **Houses**: configured by pinned id in `deploy/config.yaml` (113 Horde, 116 Blackwater/Neutral, 110
 Alliance view-only). Faction houses take a 5% cut, Blackwater 15% with a 5× deposit. `view_only`
 houses are tracked for sales but never traded on; `price_only` skips sale tracking.
 
-Other packages: `stats` (empirical-Bayes shrinkage, Beta intervals via gonum), `supply` (Durotar
-Supply and Logistics planner), `version` (build version stamped via `-ldflags`, `dev-<commit>`
+Other packages: `stats` (empirical-Bayes shrinkage, Beta intervals via gonum), `orderbook`
+(rebuilds a house's listings now or at a past scan), `buylist` (the Tracker page's sets and when to
+buy each piece; `internal/tracker` is unrelated, it diffs auctions), `version` (build version stamped via `-ldflags`, `dev-<commit>`
 locally), `config` (yaml + env secrets).
 
 ## Conventions
 
-- Game facts (recipes, drops, rep, coin pouches, crate fills) come from the Blizzard API or cited
-  sources, never from memory; leave unknown values unknown (see `internal/supply/data.go`).
+- Game facts (recipes, drops, rep) come from the Blizzard API or cited
+  sources, never from memory; leave unknown values unknown.
 - Schema lives in `internal/store/schema.sql` (`CREATE TABLE IF NOT EXISTS`); tests build real
   SQLite stores in temp dirs rather than mocking.
 - A new tracker rule only applies to new scans. To apply it to history, extend
@@ -128,7 +130,7 @@ the image with it, then tag the commit and publish the GitHub release:
 A change that should ship as a release (a speed-up users notice, a CI fix that must reach the
 image) is `fix:` or `feat:`; only those two types release.
 
-- Format: `type(optional scope): summary`, e.g. `feat(supply): chart gold per Favor over time`.
+- Format: `type(optional scope): summary`, e.g. `feat(tracker): push when a piece gets cheap`.
   Summary in the imperative, lower case after the colon, no trailing period.
 - The body explains why. Breaking changes need a `BREAKING CHANGE: <what to do>` footer.
 - One logical change per commit, so the type is honest; split a feature and an unrelated fix.
