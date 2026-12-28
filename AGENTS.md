@@ -144,8 +144,10 @@ image) is `fix:` or `feat:`; only those two types release.
 - `ahc collect`, `once` and `serve` log `{"msg":"ahc starting","version":…}` first thing,
   `ahc version` prints it, and the Collector page shows the running collector's version. After deploying, check it matches the release
   or commit you expect.
-- Stacked PRs: merge the base PR, wait for GitHub to retarget the next one to `main`, then merge
-  it. A PR merged into a branch that already merged doesn't reach `main` or the image.
+- Stacked PRs: merge the base PR, point the next one at `main` yourself, check it lists only its own
+  commits, then merge it. GitHub retargets it by itself only when the merged branch is deleted, and
+  this repo keeps branches. A PR merged into a branch that already merged doesn't reach `main` or the
+  image. To retarget: `gh api -X PATCH repos/herrfennessey/ah-scanner/pulls/<n> -f base=main`.
 - To bring a PR branch up to date, rebase it onto `main`; don't merge `main` into it.
 - The next version comes from every commit in `last-tag..HEAD` by ancestry, so the order PRs were
   written or merged in doesn't matter. (go-semantic-release walked commits by date and skipped
