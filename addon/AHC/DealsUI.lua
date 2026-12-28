@@ -1,8 +1,7 @@
 -- AHC deals: the deals from this visit's reads of the auction house, most profit first, in an "AHC"
 -- auction house tab after Auctionator's (through its LibAHTab), or a small window without it.
 -- What your Tracker lists still need comes first. Clicking a row searches that item so you can buy it.
--- Also keeps two Auctionator shopping lists: "AHC Shopping", what those lists need, and "AHC Watch",
--- the items the NUC has deal limits for, to search between full scans.
+-- Also keeps an Auctionator shopping list, "AHC Shopping", of what those lists need.
 AHC = AHC or {}
 
 local CALLER = "AHC"
@@ -114,18 +113,6 @@ function AHC.ShowDeals(rows, info)
 end
 AHC.OnDeals = AHC.ShowDeals
 
--- AHC.WatchNames: the names of the items the NUC has deal limits for, sorted.
-function AHC.WatchNames(data)
-  local names = {}
-  if type(data) == "table" and type(data.deals) == "table" then
-    for _, d in pairs(data.deals) do
-      if d.nm then names[#names + 1] = d.nm end
-    end
-  end
-  table.sort(names)
-  return names
-end
-
 -- makeList replaces an Auctionator shopping list with these names. Without any, a list from an
 -- earlier login is emptied, but none is made.
 local function makeList(name, names)
@@ -137,6 +124,13 @@ local function makeList(name, names)
     strs[i] = api.ConvertToSearchString(CALLER, {searchString = n, isExact = true})
   end
   api.CreateShoppingList(CALLER, name, strs)
+end
+
+-- dropWatchList deletes the list earlier versions kept of every item with a deal limit: a full scan
+-- checks the same items far quicker. Auctionator's API has no way to delete a list.
+local function dropWatchList()
+  local m = Auctionator and Auctionator.Shopping and Auctionator.Shopping.ListManager
+  if m and m:GetIndexForName("AHC Watch") then m:Delete("AHC Watch") end
 end
 
 -- The tab ------------------------------------------------------------------------------------
@@ -365,8 +359,7 @@ events:SetScript("OnEvent", function(_, event)
     tries = 0
     tryTab()
   elseif event == "PLAYER_LOGIN" then
-    local watch = AHC.WatchNames(AHC_DATA)
-    if #watch > 0 then pcall(makeList, "AHC Watch", watch) end
+    pcall(dropWatchList)
     -- No data at all (a failed load) says nothing about the lists: leave the last one.
     if AHC.WantNames and type(AHC_DATA) == "table" then pcall(makeList, "AHC Shopping", AHC.WantNames(AHC_DATA, AHC.Held)) end
   end
