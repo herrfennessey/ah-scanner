@@ -72,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/flips/version", s.apiFlipsVersion)
 	mux.HandleFunc("GET /api/addon/data.lua", s.addonData)
 	mux.HandleFunc("GET /api/tracker", s.apiTracker)
+	mux.HandleFunc("GET /api/tracker/search", s.apiTrackerSearch)
 	mux.HandleFunc("POST /api/tracker", s.apiTrackerCreate)
 	mux.HandleFunc("PATCH /api/tracker/{id}", s.apiTrackerChange)
 	mux.HandleFunc("DELETE /api/tracker/{id}", s.apiTrackerDelete)

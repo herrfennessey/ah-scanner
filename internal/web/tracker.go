@@ -5,6 +5,7 @@ package web
 // local network.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"mime"
@@ -21,18 +22,42 @@ type trackerView struct {
 	Alerts bool           `json:"alerts"` // a push address is configured
 }
 
-func (s *Server) apiTracker(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+// buyHouses are the houses the player can buy on.
+func (s *Server) buyHouses(ctx context.Context) ([]buylist.House, error) {
 	hs, err := s.houseList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []buylist.House
+	for _, h := range hs {
+		if !h.ViewOnly && h.Tracked {
+			out = append(out, buylist.House{ID: h.ID, Faction: h.Faction, Cut: h.Cut})
+		}
+	}
+	return out, nil
+}
+
+// apiTrackerSearch finds items to track by name (?q=), listed now or not.
+func (s *Server) apiTrackerSearch(w http.ResponseWriter, r *http.Request) {
+	houses, err := s.buyHouses(r.Context())
 	if err != nil {
 		fail(w, 500, err)
 		return
 	}
-	var houses []buylist.House
-	for _, h := range hs {
-		if !h.ViewOnly && h.Tracked {
-			houses = append(houses, buylist.House{ID: h.ID, Faction: h.Faction, Cut: h.Cut})
-		}
+	hits, err := buylist.Search(r.Context(), s.Store.DB, houses, r.URL.Query().Get("q"))
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	writeJSON(w, map[string]any{"rows": hits})
+}
+
+func (s *Server) apiTracker(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	houses, err := s.buyHouses(ctx)
+	if err != nil {
+		fail(w, 500, err)
+		return
 	}
 	lists, err := buylist.All(ctx, s.Store.DB)
 	if err != nil {

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/herrfennessey/ah-scanner/internal/orderbook"
-	"github.com/herrfennessey/ah-scanner/internal/profession"
 )
 
 const (
@@ -250,6 +249,9 @@ func Price(ctx context.Context, db *sql.DB, houses []House, lists []List, now ti
 
 func priceItem(it Item, info orderbook.ItemInfo, hist []point, houses []House, books []map[int64][]orderbook.Level, from int64) Row {
 	r := Row{Item: it, ItemInfo: info, Offers: []Offer{}, Chart: chart(hist)}
+	if rc, ok := recipeFor(it.Item); ok && r.Name == "" {
+		r.Name, r.Quality = rc.Name, 1
+	}
 	if r.Name == "" {
 		r.Name = fmt.Sprintf("Item #%d", it.Item)
 	}
@@ -453,11 +455,15 @@ func Decks(ctx context.Context, db *sql.DB) ([]Deck, error) {
 func New(ctx context.Context, db *sql.DB, item int64) (List, error) {
 	var name string
 	err := db.QueryRowContext(ctx, `SELECT COALESCE(name,'') FROM item WHERE id=?`, item).Scan(&name)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && name == "") {
-		return List{}, fmt.Errorf("%w: unknown item %d", ErrInvalid, item)
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return List{}, err
+	}
+	recipe, craft := recipeFor(item)
+	if name == "" {
+		name = recipe.Name // a craft never seen on the auction house
+	}
+	if name == "" {
+		return List{}, fmt.Errorf("%w: unknown item %d", ErrInvalid, item)
 	}
 	l := List{Name: name, Hours: DefaultHours, Finished: item}
 	decks, err := Decks(ctx, db)
@@ -472,16 +478,12 @@ func New(ctx context.Context, db *sql.DB, item int64) (List, error) {
 			return l, nil
 		}
 	}
-	for _, p := range profession.All() {
-		for _, r := range p.Recipes {
-			if r.Item == item && len(r.Reagents) > 0 {
-				l.Makes = r.Per
-				for _, m := range r.Reagents {
-					l.Set(Item{Item: m.Item, Need: m.Qty})
-				}
-				return l, nil
-			}
+	if craft {
+		l.Makes = recipe.Per
+		for _, m := range recipe.Reagents {
+			l.Set(Item{Item: m.Item, Need: m.Qty})
 		}
+		return l, nil
 	}
 	l.Finished = 0
 	l.Set(Item{Item: item, Need: 1})

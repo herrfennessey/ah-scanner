@@ -1373,11 +1373,9 @@ function renderTracker() {
     if (q.length < 2) { hits.hidden = true; return; }
     timer = setTimeout(async () => {
       let rows = [];
-      try { rows = (await api(`/api/items?${new URLSearchParams({ house: "horde", q, sort: "value", dir: "desc", limit: 30 })}`)).rows || []; } catch { /* shown as no match */ }
+      try { rows = (await api(`/api/tracker/search?${new URLSearchParams({ q })}`)).rows || []; } catch { /* shown as no match */ }
       if (n !== find || !alive()) return;
-      // Suffix gear is priced per suffix, which a list can't tell apart.
-      rows = rows.filter((r) => !r.variant).slice(0, 8);
-      hits.innerHTML = rows.map((r) => `<button type="button" data-pick="${r.id}">${icon({ ...r, id: 0 })}<span class="q${r.quality}">${esc(r.name)}</span>${money(r.min)}</button>`).join("") || `<p class="fine">Nothing on Horde matches</p>`;
+      hits.innerHTML = rows.map((r) => `<button type="button" data-pick="${r.id}">${icon({ ...r, id: 0 })}<span class="q${r.quality}">${esc(r.name)}</span>${r.where && r.where !== "horde" ? `<span class="sub-num">${factionName(r.where)}</span>` : ""}${r.min ? money(r.min) : `<span class="money fine">not listed</span>`}</button>`).join("") || `<p class="fine">No item matches</p>`;
       hits.hidden = false;
     }, 220);
   });
