@@ -147,6 +147,17 @@ runAll()
 eq("gear deal", got and got[1] and got[1].id, 9)
 eq("gear units, bid-only skipped", got and got[1] and got[1].units, 1)
 
+-- Identical auctions share a line: quantity counts them and the buyout is for each.
+items[9] = {{buyoutAmount = 40000, quantity = 9}}
+fire("ITEM_SEARCH_RESULTS_UPDATED", {itemID = 9})
+runAll()
+eq("grouped gear price is per item", AHC.Visit.exact[9][1].unit, 40000)
+eq("grouped gear count", AHC.Visit.exact[9][1].count, 9)
+eq("grouped gear deal price", got and got[1] and got[1].price, 40000)
+items[9] = {{buyoutAmount = 40000, quantity = 1}}
+fire("ITEM_SEARCH_RESULTS_UPDATED", {itemID = 9})
+runAll()
+
 -- Closing keeps the house's reads for an hour: reopening shows them again, with their age.
 fire("AUCTION_HOUSE_CLOSED")
 eq("closed: nothing current", next(AHC.Visit.exact), nil)
