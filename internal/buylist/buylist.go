@@ -384,8 +384,11 @@ func loadPrices(ctx context.Context, db *sql.DB, in string, houses []House, from
 	for _, h := range houses {
 		hs[h.ID] = true
 	}
-	rows, err := db.QueryContext(ctx, `SELECT x.item_id, s.house_id, s.fetched_at, x.min_unit FROM item_snapshot x JOIN snapshot s ON s.id = x.snapshot_id
-		WHERE x.item_id IN (`+in+`) AND x.variant='' AND x.min_unit > 0 AND s.fetched_at >= ? AND s.house_id IN (`+idList(hs)+`)`, from)
+	// When the prices were true (store.Snapshot.DataTime), not when they were downloaded: catching up
+	// after downtime doesn't make old listings fresh.
+	const at = `COALESCE(NULLIF(s.last_modified,0), s.fetched_at)`
+	rows, err := db.QueryContext(ctx, `SELECT x.item_id, s.house_id, `+at+`, x.min_unit FROM item_snapshot x JOIN snapshot s ON s.id = x.snapshot_id
+		WHERE x.item_id IN (`+in+`) AND x.variant='' AND x.min_unit > 0 AND `+at+` >= ? AND s.house_id IN (`+idList(hs)+`)`, from)
 	if err != nil {
 		return nil, fmt.Errorf("price history: %w", err)
 	}

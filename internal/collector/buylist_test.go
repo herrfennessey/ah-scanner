@@ -140,3 +140,39 @@ func TestAlertBargainsFromStoredLists(t *testing.T) {
 		t.Fatalf("a card you have pushed: %d", n)
 	}
 }
+
+// Data downloaded late (after downtime) is as old as when it was published, not as its download.
+func TestNoAlertForOldDataFetchedNow(t *testing.T) {
+	for _, tc := range []struct {
+		published time.Duration
+		want      int
+	}{{2 * time.Minute, 1}, {40 * time.Minute, 0}} {
+		st, err := store.Open(filepath.Join(t.TempDir(), "ahc.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		ctx, now := context.Background(), time.Now()
+		st.SetItem(ctx, store.Item{ID: 7, Name: "Ace of Beasts"})
+		for h := int64(10); h >= 0; h-- {
+			price, at := int64(100000), now.Add(-tc.published).Unix()-h*3600
+			if h == 0 {
+				price = 80000
+			}
+			sn := store.Snapshot{HouseID: 113, Kind: listing.Gear, FetchedAt: now.Unix() - h, LastModified: at, SHA256: fmt.Sprint(at)}
+			if _, err := st.ApplySnapshot(ctx, sn, []listing.Listing{{AuctionID: 100 - h, ItemID: 7, Quantity: 1, UnitPrice: price, Buyout: price, TimeLeft: listing.Long}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := buylist.Create(ctx, st.DB, buylist.List{Name: "Deck", Items: []buylist.Item{{Item: 7, Need: 1}}}); err != nil {
+			t.Fatal(err)
+		}
+		srv, got := fakeNtfy(t, http.StatusOK)
+		c := failingCollector(srv.URL)
+		c.Store, c.Houses = st, []House{{ID: 113, Faction: "horde", Cut: 0.05}}
+		c.alertBargains(ctx, now)
+		if len(*got) != tc.want {
+			t.Errorf("published %v ago: %d pushes, want %d", tc.published, len(*got), tc.want)
+		}
+	}
+}
