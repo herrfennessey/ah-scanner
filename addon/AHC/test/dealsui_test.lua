@@ -107,13 +107,11 @@ eq("searched item", queried and queried[1] and queried[1].itemID, 1)
 fire("AUCTION_HOUSE_CLOSED")
 eq("closed hides", F:IsShown(), false)
 
--- The watch list: no Auctionator, no error and nothing made.
-eq("watch names sorted", table.concat(AHC.WatchNames(AHC_DATA), ","), "Aardvark Hide,Thunderwood")
-eq("no data, no names", #AHC.WatchNames(nil), 0)
+-- No Auctionator, no error and nothing made.
 local ok = pcall(fire, "PLAYER_LOGIN")
 eq("login without Auctionator", ok, true)
 
--- With Auctionator: search through it, and make the "AHC Watch" list at login.
+-- With Auctionator: search through it, and delete the "AHC Watch" list of earlier versions at login.
 local searched, made
 Auctionator = {API = {v1 = {
   MultiSearchExact = function(caller, terms) searched = {caller, terms[1]} end,
@@ -124,8 +122,14 @@ AHC.SearchItem("Thunderwood", 2)
 eq("Auctionator search caller", searched and searched[1], "AHC")
 eq("Auctionator search term", searched and searched[2], "Thunderwood")
 fire("PLAYER_LOGIN")
-eq("watch list name", made and made[2], "AHC Watch")
-eq("watch list items", made and made[3], "Aardvark Hide!,Thunderwood!")
+eq("no watch list made", made, nil)
+local names = {["AHC Watch"] = 1, ["My list"] = 2}
+Auctionator.Shopping = {ListManager = {GetIndexForName = function(_, n) return names[n] end,
+  Delete = function(_, n) assert(names[n], "List doesn't exist"); names[n] = nil end}}
+fire("PLAYER_LOGIN")
+eq("old watch list deleted", names["AHC Watch"], nil)
+eq("your own lists kept", names["My list"], 2)
+fire("PLAYER_LOGIN") -- and nothing to delete the next time
 
 -- Your Tracker lists: a second shopping list, emptied (not left stale) once you have everything.
 local lists = {}
