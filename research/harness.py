@@ -62,13 +62,18 @@ class Rules:
     cut: dict = field(default_factory=lambda: {113: 0.05, 116: 0.15})
     liq: str = 'half'                # how unsold stock comes back as cash: zero | half | floor
     relist_floor_frac: float = 0.0   # never relist under cost x this (0 = may relist at a loss)
+    refund: bool = False             # the deposit comes back on units that sell (as in game)
     t_from: Optional[int] = None     # restrict check times
     t_to: Optional[int] = None
+    at: Optional[tuple] = None       # check at exactly these scans instead of every_h
 
 
 class Market:
     def __init__(self, cache=CACHE, houses=(113, 116, 110)):
         self.items = pd.read_pickle(f'{cache}/items.pkl')
+        # No vendor price (vendors don't buy it): the deposit is the 1s minimum. Left as NaN, it made
+        # every price check on the item false, so strategies skipped it or took it unchecked.
+        self.items['sell_price'] = self.items.sell_price.fillna(0)
         self.h = {}
         for h in houses:
             with open(f'{cache}/{h}.pkl', 'rb') as f:
@@ -117,7 +122,11 @@ class Ctx:
         self.budget = rules.budget * 1e4
 
     def feat(self, h): return self.m.feat(h, self.t)
-    def book(self, h): return self.m.book(h, self.t)
+    def book(self, h):
+        """The book without listings this run already bought (they stay up in the recording)."""
+        b = self.m.book(h, self.t)
+        got = getattr(self, 'bought', {}).get(h)
+        return b[~b.aid.isin(got)] if b is not None and got else b
     def history(self, h, hours): return self.m.history(h, self.t, hours)
     def holding(self, sell, item): return self._held.get((sell, item), 0)
     def deposit_unit(self, item, sell):
@@ -139,6 +148,9 @@ def run(m: Market, strategy: Callable, rules: Rules = Rules(), name: str = '') -
     sel, prev = [], None
     for t in checks:
         if (r.t_from and t < r.t_from) or (r.t_to and t >= r.t_to): continue
+        if r.at is not None:
+            if t in r.at: sel.append(t)
+            continue
         if prev is None or t - prev >= r.every_h * H - 300:
             sel.append(t); prev = t
     cash = r.budget * 1e4
@@ -154,7 +166,7 @@ def run(m: Market, strategy: Callable, rules: Rules = Rules(), name: str = '') -
             if closes:
                 held[key] = held.get(key, 0) - closes
                 if held[key] <= 0: held.pop(key, None)
-        ctx = Ctx(m, t, cash, r, held)
+        ctx = Ctx(m, t, cash, r, held); ctx.bought = bought
         orders = strategy(ctx) or []
         spent_item = {}
         for o in orders:
@@ -200,6 +212,7 @@ def _play(m, r, o, t, units, cost, bought, used):
     rem = units; deps = _deposit(m, r, o.item, o.sell, units); rev = 0.0
     reserve = _deposit(m, r, o.item, o.sell, units)   # held back for a relist (see run)
     cf = []; last = t; relists = 0
+    posted, dep_now, back = units, deps, 0.0   # units and deposit of the current listing, deposits refunded
     P = o.list_price
     phases = [(t + r.post_delay_h * H, t + r.relist_h * H), (t + r.relist_h * H, t + r.window_h * H)]
     for k, (a, b) in enumerate(phases):
@@ -209,6 +222,7 @@ def _play(m, r, o, t, units, cost, bought, used):
             if not np.isnan(fl): P = min(P, fl - 1)
             P = max(P, cost / units * r.relist_floor_frac, 1)
             d = _deposit(m, r, o.item, o.sell, rem); deps += d; cf.append((a, reserve - d)); reserve = 0.0; relists += 1
+            posted, dep_now = rem, d
         if fb is None: continue
         ts, pr, un, aid, cert = fb
         i0, i1 = np.searchsorted(ts, a, side='left'), np.searchsorted(ts, b, side='right')
@@ -218,7 +232,9 @@ def _play(m, r, o, t, units, cost, bought, used):
             avail = un[j] * r.share - u[j]
             if avail <= 0: continue
             take = min(avail, rem); u[j] += take; rem -= take
-            amt = take * P * (1 - cut); rev += amt; cf.append((ts[j], amt)); last = ts[j]
+            amt = take * P * (1 - cut); rev += amt
+            b_dep = dep_now * take / posted if r.refund else 0.0
+            back += b_dep; cf.append((ts[j], amt + b_dep)); last = ts[j]
             if rem <= 1e-9: rem = 0; break
     end = t + r.window_h * H
     fl_end = m.floor(o.sell, o.item, end)
@@ -228,6 +244,7 @@ def _play(m, r, o, t, units, cost, bought, used):
     liq_unit = min(min(fl_end, P) * (1 - cut), cost / units)
     liq = {'zero': 0.0, 'half': 0.5 * liq_unit * rem, 'floor': liq_unit * rem}
     cf.append((end if rem > 0 else last, liq[r.liq] + reserve))
+    deps -= back
     base = rev - cost - deps
     row = dict(units=units, cost=cost, list_price=o.list_price, sold=units - rem, revenue=rev, deposits=deps,
                relists=relists, hours=(last - t) / H, pnl_zero=base, pnl_half=base + liq['half'], pnl_floor=base + liq['floor'],
