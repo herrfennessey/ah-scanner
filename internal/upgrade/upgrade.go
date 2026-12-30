@@ -21,6 +21,7 @@ type alloc struct{ stat, share int }
 // Preset is a named set of stat weights in score points (AP for Feral).
 type Preset struct {
 	Name    string             `json:"name"`
+	Class   string             `json:"class"`   // the armory's class name it is for
 	Icon    string             `json:"icon"`    // the spec's spell icon (client SpellMisc.SpellIconFileDataID)
 	Weights map[string]float64 `json:"weights"` // stat type (STRENGTH, …) or "DPS"
 	Sources map[string]string  `json:"sources"`
@@ -38,6 +39,7 @@ var Presets = map[string]Preset{
 	// player's survivability choice for solo levelling, which the DPS model doesn't cover.
 	"feral": {
 		Name:    "Feral (cat)",
+		Class:   "Druid",
 		Icon:    "https://render.worldofwarcraft.com/forever-eu/icons/56/132115.jpg", // Cat Form (768)
 		Weights: map[string]float64{"ATTACK_POWER": 1, "STAMINA": 1, "INTELLECT": 0, "SPIRIT": 0},
 		Sources: map[string]string{
@@ -56,6 +58,7 @@ var Presets = map[string]Preset{
 	// too), so both count as healing power.
 	"resto": {
 		Name:    "Restoration",
+		Class:   "Druid",
 		Icon:    "https://render.worldofwarcraft.com/forever-eu/icons/56/136041.jpg", // Healing Touch (5185)
 		Weights: map[string]float64{"SPELL_HEALING_DONE": 1, "SPELL_POWER": 1},
 		Sources: map[string]string{
@@ -66,33 +69,60 @@ var Presets = map[string]Preset{
 			"BONUS_STAT_FIRE_DAMAGE_DONE", "BONUS_STAT_FROST_DAMAGE_DONE", "BONUS_STAT_SHADOW_DAMAGE_DONE",
 			"BONUS_STAT_NATURE_DAMAGE_DONE", "HEALTH_REGEN"},
 	},
+	// Protection (paladin): spell power is the unit. Everything else is worked out per character by
+	// the model in prot.go (internal/web protModel).
+	"prot": {
+		Name:    "Protection (paladin)",
+		Class:   "Paladin",
+		Icon:    "https://render.worldofwarcraft.com/forever-eu/icons/56/135880.jpg", // Holy Shield (20925)
+		Weights: map[string]float64{"SPELL_POWER": 1, "SPELL_DAMAGE_DONE": 1},
+		Sources: map[string]string{
+			"SPELL_POWER":       "the unit: +1 spell power",
+			"SPELL_DAMAGE_DONE": "spell damage counts as spell power",
+		},
+		Ignore: []string{"SPELL_HEALING_DONE", "RANGED_ATTACK_POWER", "BONUS_STAT_FIRE_DAMAGE_DONE", "BONUS_STAT_FROST_DAMAGE_DONE",
+			"BONUS_STAT_SHADOW_DAMAGE_DONE", "BONUS_STAT_NATURE_DAMAGE_DONE"},
+	},
 }
 
-// Druid proficiencies from the client's SkillRaceClassInfo (build 1.60.1.70959): armor Cloth,
-// Leather; weapons Daggers, Fist Weapons, Maces, Two-Handed Maces, Staves, Polearms (level 20).
-// Armor subclass 0 (Miscellaneous: rings, necks, cloaks…) and 8 (Idol, worn by Sine) too.
-// Only druids so far: other classes need their own sourced proficiencies and presets.
-var druidArmor = map[int]bool{0: true, 1: true, 2: true, 8: true}
-var druidWeapons = map[int]bool{4: true, 5: true, 6: true, 10: true, 13: true, 15: true}
+// HealthPerStamina is a player's health per Stamina at every level since 2026-12-01 (client
+// PlayerExpectedStat, build 1.60.1.71309; combat logs in wowsims EV-0245).
+const HealthPerStamina = 15
 
-// Usable reports whether a druid can equip an item of this class/subclass.
-func Usable(class, subclass int) bool {
-	switch class {
+// proficiency is what a class can equip: armor and weapon subclasses with the level the skill is
+// learned at (0: from the start).
+type proficiency struct{ armor, weapons map[int]int }
+
+// Proficiencies from the client's SkillRaceClassInfo (build 1.60.1.70959) by the armory's class name.
+// Armor subclass 0 is Miscellaneous (rings, necks, cloaks…), 7 Librams, 8 Idols. Other classes need
+// their own sourced rows and presets.
+var proficiencies = map[string]proficiency{
+	// Cloth, Leather; Daggers, Fist Weapons, Maces, Two-Handed Maces, Staves, Polearms (20).
+	"Druid": {armor: map[int]int{0: 0, 1: 0, 2: 0, 8: 0}, weapons: map[int]int{4: 0, 5: 0, 6: 20, 10: 0, 13: 0, 15: 0}},
+	// Cloth, Leather, Mail, Plate (40), Shields; Axes, Maces and Swords of either hand, Polearms (20).
+	"Paladin": {armor: map[int]int{0: 0, 1: 0, 2: 0, 3: 0, 4: 40, 6: 0, 7: 0}, weapons: map[int]int{0: 0, 1: 0, 4: 0, 5: 0, 6: 20, 7: 0, 8: 0}},
+}
+
+func (p proficiency) of(itemClass int) map[int]int {
+	switch itemClass {
 	case 4:
-		return druidArmor[subclass]
+		return p.armor
 	case 2:
-		return druidWeapons[subclass]
+		return p.weapons
 	}
-	return false
+	return nil
 }
 
-// ProficiencyLevel is the level a druid learns the weapon skill at (Polearms: 20, from the same
-// SkillRaceClassInfo rows); 0 when it is known from the start.
-func ProficiencyLevel(class, subclass int) int {
-	if class == 2 && subclass == 6 {
-		return 20
-	}
-	return 0
+// Usable reports whether a character class can equip an item of this item class/subclass.
+func Usable(charClass string, class, subclass int) bool {
+	_, ok := proficiencies[charClass].of(class)[subclass]
+	return ok
+}
+
+// ProficiencyLevel is the level a class learns the armor or weapon skill at (Plate: 40, Polearms:
+// 20); 0 when it is known from the start.
+func ProficiencyLevel(charClass string, class, subclass int) int {
+	return proficiencies[charClass].of(class)[subclass]
 }
 
 // Slot groups inventory types into the character's equipment slots.
@@ -358,6 +388,8 @@ type Item struct {
 	ReqLevel int                `json:"req_level"`
 	Stats    map[string]float64 `json:"stats"`
 	DPS      float64            `json:"dps,omitempty"`
+	Armor    float64            `json:"armor,omitempty"`
+	Block    float64            `json:"block,omitempty"` // a shield's block value (ShieldBlockValue)
 	Flags    []string           `json:"flags,omitempty"`
 	Approx   bool               `json:"approx,omitempty"` // suffix stats from an unchecked slot column
 	Price    int64              `json:"price,omitempty"`
@@ -366,7 +398,7 @@ type Item struct {
 
 // Score is the weighted value of an item; Stamina, Intellect and Spirit count only when weighted.
 func Score(it Item, w map[string]float64) float64 {
-	s := it.DPS * w["DPS"]
+	s := it.DPS*w["DPS"] + it.Armor*w["ARMOR"] + it.Block*w["BLOCK_VALUE"]
 	for k, v := range it.Stats {
 		s += v * w[k]
 	}
@@ -377,6 +409,7 @@ func Score(it Item, w map[string]float64) float64 {
 type Row struct {
 	Slot     string  `json:"slot"`
 	Item     Item    `json:"item"`
+	With     *Item   `json:"with,omitempty"` // bought together: the shield for a one-hander, or the other way round
 	Replaces []Item  `json:"replaces"`
 	Gain     float64 `json:"gain"`
 	PerGold  float64 `json:"per_gold"`
@@ -399,11 +432,14 @@ type Options struct {
 	MaxBelow    int   // with BuyOnce: skip items requiring more than this many levels below
 	HealthPerSt float64
 	Ignore      []string // the preset's ignored stats (see Preset.Ignore)
+	NeedShield  bool     // the spec's off hand is a shield: pair one with a one-hander for a two-hander wearer
+	ShieldBonus float64  // what having a shield at all is worth (ProtWeights.ShieldBonus)
 }
 
 // Find compares candidates with the equipped gear and returns upgrades, best gain per gold first.
 func Find(equipped map[string][]Item, cands []Item, w map[string]float64, o Options) []Row {
 	var out []Row
+	var ones, shields []Item // for a two-hander wearer who needs a shield
 	for _, c := range cands {
 		if c.ReqLevel > o.Level+o.Ahead || c.Price <= 0 || (o.MaxPrice > 0 && c.Price > o.MaxPrice) {
 			continue
@@ -412,29 +448,28 @@ func Find(equipped map[string][]Item, cands []Item, w map[string]float64, o Opti
 			continue // soon outlevelled: buy once, not every few levels
 		}
 		slot := Slot(c.InvType)
-		if slot == "" || (slot == "OFF_HAND" && twoHanded(equipped)) {
-			continue // wielding a two-hander: no one-hander + off-hand pairing yet
-		}
-		replaces := current(equipped, slot, c.InvType, w)
-		var old float64
-		var oldStats = map[string]float64{}
-		for _, r := range replaces {
-			old += Score(r, w)
-			for k, v := range r.Stats {
-				oldStats[k] += v
-			}
-		}
-		gain := Score(c, w) - old
-		if gain < o.MinGain {
+		if slot == "" || (slot == "OFF_HAND" && o.NeedShield && c.InvType != "SHIELD") {
 			continue
 		}
-		out = append(out, Row{Slot: slot, Item: c, Replaces: replaces, Gain: math.Round(gain*10) / 10,
-			PerGold: math.Round(gain/(float64(c.Price)/10000)*10) / 10,
-			Health:  (c.Stats["STAMINA"] - oldStats["STAMINA"]) * o.HealthPerSt,
-			Mana:    (c.Stats["INTELLECT"] - oldStats["INTELLECT"]) * 15, // 15 mana per Intellect (guide 1)
-			Spirit:  c.Stats["SPIRIT"] - oldStats["SPIRIT"],
-			Ahead:   c.ReqLevel > o.Level, Unscored: unscored(c, w, o.Ignore)})
+		if twoHanded(equipped) {
+			if o.NeedShield && slot == "OFF_HAND" {
+				shields = append(shields, c)
+				continue
+			}
+			if o.NeedShield && slot == "MAIN_HAND" && c.InvType != "TWOHWEAPON" {
+				ones = append(ones, c)
+				continue
+			}
+			if slot == "OFF_HAND" {
+				continue // other specs: no one-hander + off-hand pairing
+			}
+		}
+		replaces := current(equipped, slot, c.InvType, w)
+		if row, ok := makeRow(slot, c, nil, replaces, w, o); ok {
+			out = append(out, row)
+		}
 	}
+	out = append(out, pairRows(ones, shields, equipped, w, o)...)
 	// Candidates arrive in map order: break ties fully so the list (and each slot's best) is stable.
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i], out[j]
@@ -452,6 +487,79 @@ func Find(equipped map[string][]Item, cands []Item, w map[string]float64, o Opti
 		}
 		return a.Item.Variant < b.Item.Variant
 	})
+	return out
+}
+
+// makeRow compares an item (and the one bought with it) with what it replaces; ok is false under the
+// minimum gain.
+func makeRow(slot string, c Item, with *Item, replaces []Item, w map[string]float64, o Options) (Row, bool) {
+	price, gain := c.Price, Score(c, w)
+	stat := func(k string) float64 { return c.Stats[k] }
+	shield := c.InvType == "SHIELD"
+	if with != nil {
+		price, gain = price+with.Price, gain+Score(*with, w)
+		stat = func(k string) float64 { return c.Stats[k] + with.Stats[k] }
+		shield = shield || with.InvType == "SHIELD"
+	}
+	old, had := map[string]float64{}, false
+	for _, r := range replaces {
+		gain -= Score(r, w)
+		had = had || r.InvType == "SHIELD"
+		for k, v := range r.Stats {
+			old[k] += v
+		}
+	}
+	if o.NeedShield && shield && !had {
+		gain += o.ShieldBonus
+	} else if o.NeedShield && had && !shield {
+		gain -= o.ShieldBonus
+	}
+	if gain < o.MinGain {
+		return Row{}, false
+	}
+	un := unscored(c, w, o.Ignore)
+	return Row{Slot: slot, Item: c, With: with, Replaces: replaces, Gain: math.Round(gain*10) / 10,
+		PerGold: math.Round(gain/(float64(price)/10000)*10) / 10,
+		Health:  (stat("STAMINA") - old["STAMINA"]) * o.HealthPerSt,
+		Mana:    (stat("INTELLECT") - old["INTELLECT"]) * 15, // 15 mana per Intellect (guide 1)
+		Spirit:  stat("SPIRIT") - old["SPIRIT"],
+		Ahead:   c.ReqLevel > o.Level || with != nil && with.ReqLevel > o.Level, Unscored: un}, true
+}
+
+// pairRows offers a two-hander wearer one-handers and shields together: each with the partner that
+// makes the best pair by the page's order (gain, or gain per gold), within the max price.
+func pairRows(ones, shields []Item, equipped map[string][]Item, w map[string]float64, o Options) []Row {
+	replaces := append(append([]Item{}, equipped["MAIN_HAND"]...), equipped["OFF_HAND"]...)
+	var out []Row
+	add := func(slot string, items, partners []Item) {
+		for _, c := range items {
+			var best Row
+			found := false
+			for i := range partners {
+				p := &partners[i]
+				if o.MaxPrice > 0 && c.Price+p.Price > o.MaxPrice {
+					continue
+				}
+				r, ok := makeRow(slot, c, p, replaces, w, o)
+				if !ok {
+					continue
+				}
+				a, b := r.PerGold, best.PerGold
+				if o.BuyOnce {
+					a, b = r.Gain, best.Gain
+				}
+				if !found || a > b || a == b && (p.Price < best.With.Price || p.Price == best.With.Price &&
+					(p.ID < best.With.ID || p.ID == best.With.ID && p.Variant < best.With.Variant)) {
+					best, found = r, true
+				}
+			}
+			if found {
+				out = append(out, best)
+			}
+		}
+	}
+	add("MAIN_HAND", ones, shields)
+	add("OFF_HAND", shields, ones)
 	return out
 }
 

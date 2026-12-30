@@ -137,10 +137,10 @@ Each item page has a **price distribution**: units listed at each price above th
 bought over the last 48 hours below it, market value and the median paid marked, and the cost of
 buying everything up to any price on hover.
 
-**Upgrades** (preview, druids for now) loads a character from the armory (first and last name,
+**Upgrades** (preview, druids and Protection paladins for now) loads a character from the armory (first and last name,
 e.g. Sine Wave) and ranks every item listed now on Horde and Blackwater that beats what it
 wears, by stat gain per gold (or, with **Buy once**, biggest gain first and nothing more than 10
-levels below). Pick a **spec** (and for Feral the **content**: questing, dungeon, boss); the weights are
+levels below). Pick a **spec** (and for Feral and Protection the **content**: questing, dungeon, boss); the weights are
 worked out per character from its armory sheet and its real talents (both dual-spec groups come
 back from the armory, whichever is active), and the page explains each one:
 
@@ -159,6 +159,19 @@ back from the armory, whichever is active), and the page explains each one:
   [`wowsims/forever`](https://github.com/wowsims/forever) (`docs/evidence/` EV-0020, 0114, 0253,
   0274); water by level from the Forever item tooltips; base mana from the client's `basemp` table.
   Pull lengths, casts a minute and overheal are stated assumptions on each profile.
+
+- **Protection (paladin)**, in spell power (`internal/upgrade/prot.go`): damage and survival together,
+  `ln(DPS) + Survival × ln(seconds to live)`. **Survival** is how much 1% longer alive is worth in %
+  damage: 1 in dungeons and on bosses, 0.5 questing, editable on the page. Damage is white hits, Seal
+  and Judgement of Fury, Consecration as far as mana lasts, Holy Strike, Holy Shield and Retribution
+  Aura on 3 (questing), 4 (dungeon) or 1 (boss) mobs. Survival is health, armor, avoidance, block and
+  Seal of Fury's absorb against a normal creature's damage by level. Spell ranks and coefficients are
+  the game files' after the 2026-12-05 hotfix (`wowsims/forever` EV-0262, 0189, 0045, 0245), which
+  levelling guides from before it overstate; Holy Strike's weapon percent also scales its spell power.
+  Crit, mana and health per stat come from the client's `PlayerExpectedStat`. A shield's block value is
+  Classic's table by item level, as combat logs show; the item API's `shield_block` is retail's formula.
+  In a two-hander, one-handers and shields are offered as pairs. Mob counts, how hard elites hit and how
+  long a mana bar should last are stated assumptions. Threat and weapon speed aren't valued.
 
 Feral is pinned to its spec's test vectors. Weights stay editable on the page (kept in the
 browser). Procs, use and equip effects are flagged, not valued. A new spec is a preset in
