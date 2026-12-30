@@ -18,11 +18,14 @@ Rebuild the cache whenever you copy a fresh database to `data/ahc.db`. One strat
 | File | What it is |
 |---|---|
 | `build.py` | precomputes per house: order book bottoms per scan, every purchase, a features panel |
+| `build_recent.py` | `build.py` for a long database: one house, the last `-days` only, in parallel, into `cache_recent` |
 | `harness.py` | `Market`, `Order`, `Rules`, `run`, `summary`, `report`, `stress`, `sweep` |
 | `strategies.py` | `make_dip`, `make_spread`, `make_planner_csv` (replays `ahc backtest -csv`) |
 | `example.py` | how to use it |
 | `fillmodel.py` | demand model: units bought at or above a list price over the next 24 h (gradient boosting, Poisson loss), against the planner's estimate on held-out days |
 | `evstrat.py` | expected-value strategy from that model: list price and size per item, funded by EV per gold, scored against the planner and spreads |
+| `screen.py` | screens 24 trading ideas on `cache_recent`, then runs the survivors and the planner on held-out days (dates are fixed in the file) |
+| `setbuy.py` | which Beasts Deck cards to buy now, from the live server; the Tracker page does this for any set |
 | `flipdiag/` | Go: rebuilds the flip inputs at past scans and prints what `PlanFlips` offers per route (`-item` shows why one item was rejected); build it from two checkouts to compare planner versions |
 
 ## Writing a strategy
@@ -61,7 +64,8 @@ post, double deposits, unsold = 0. A strategy worth shipping survives most of th
   `sweep` purges (training positions must resolve before the test half opens), which needs a
   short `window_h` (24 h) to leave ~1 day each side. Treat differences under ~10 g/day as noise.
 - Deposits: the listing deposit and one relist deposit are reserved from cash when buying; the
-  deposit is never refunded on a sale (conservative: the Go planner assumes it comes back).
+  deposit is only refunded on a sale with `Rules(refund=True)`, as in game and in the Go planner; the
+  default keeps it (conservative).
 - Demand is inferred from listings that vanish; trades posted and bought between scans are unseen.
 - The market is deflating (Blackwater −19% in 4 days); results drift with it.
 - Your own buying doesn't move other buyers; your listings don't change what others post.
