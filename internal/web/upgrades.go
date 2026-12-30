@@ -343,7 +343,7 @@ func (s *Server) itemIcon(ctx context.Context, id int64) string {
 var qualities = map[string]int{"POOR": 0, "COMMON": 1, "UNCOMMON": 2, "RARE": 3, "EPIC": 4, "LEGENDARY": 5}
 
 // candidates: every (item, variant) a class can equip listed now on the tradeable houses, cheapest house.
-func (s *Server) candidates(ctx context.Context, charClass string) ([]upgrade.Item, error) {
+func (s *Server) candidates(ctx context.Context, charClass string, noLight bool) ([]upgrade.Item, error) {
 	hs, err := s.houseList(ctx)
 	if err != nil {
 		return nil, err
@@ -423,7 +423,7 @@ func (s *Server) candidates(ctx context.Context, charClass string) ([]upgrade.It
 	var out []upgrade.Item
 	for _, it := range best {
 		t := tips[it.ID]
-		if t == nil || !upgrade.Usable(charClass, t.class, t.sub) {
+		if t == nil || !upgrade.Usable(charClass, t.class, t.sub) || noLight && upgrade.LightArmor(t.class, t.sub, t.invType) {
 			continue
 		}
 		it.InvType, it.DPS, it.Armor = t.invType, t.dps, t.armor
@@ -538,7 +538,7 @@ func (s *Server) apiUpgrades(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	cands, err := s.candidates(r.Context(), c.Class)
+	cands, err := s.candidates(r.Context(), c.Class, q.Get("preset") == "prot" && q.Get("light") != "1")
 	if err != nil {
 		fail(w, 500, err)
 		return
