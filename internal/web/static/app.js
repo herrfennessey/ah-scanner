@@ -1003,12 +1003,16 @@ const DOLL_RIGHT = ["HANDS", "WAIST", "LEGS", "FEET", "FINGER_1", "FINGER_2", "T
 const DOLL_BOTTOM = ["MAIN_HAND", "OFF_HAND", "RANGED"];
 const DOLL_NAME = { HEAD: "Head", NECK: "Neck", SHOULDER: "Shoulder", BACK: "Back", CHEST: "Chest", SHIRT: "Shirt", TABARD: "Tabard",
   WRIST: "Wrist", HANDS: "Hands", WAIST: "Waist", LEGS: "Legs", FEET: "Feet", FINGER_1: "Ring", FINGER_2: "Ring", TRINKET_1: "Trinket",
-  TRINKET_2: "Trinket", MAIN_HAND: "Main hand", OFF_HAND: "Off hand", RANGED: "Idol / ranged" };
+  TRINKET_2: "Trinket", MAIN_HAND: "Main hand", OFF_HAND: "Off hand", RANGED: "Relic / ranged" };
 // upgrade rows use grouped slots; map a doll slot to its group
 const dollGroup = (k) => k.startsWith("FINGER") ? "FINGER" : k.startsWith("TRINKET") ? "TRINKET" : k === "HANDS" ? "HAND" : k;
-const WEIGHT_ORDER = ["DPS", "SPELL_HEALING_DONE", "SPELL_POWER", "MANA_REGENERATION", "STRENGTH", "AGILITY", "ATTACK_POWER", "CRIT_RATING", "HIT_RATING", "STAMINA", "INTELLECT", "SPIRIT"];
+const WEIGHT_ORDER = ["DPS", "SPELL_HEALING_DONE", "SPELL_POWER", "SPELL_DAMAGE_DONE", "MANA_REGENERATION", "STRENGTH", "AGILITY", "ATTACK_POWER", "CRIT_RATING", "HIT_RATING", "STAMINA", "INTELLECT", "SPIRIT",
+  "ARMOR", "EXTRA_ARMOR", "BLOCK_VALUE", "DEFENSE_SKILL_RATING", "DODGE_RATING", "PARRY_RATING", "BLOCK_RATING"];
 const STAT_SHORT = { DPS: "DPS", STRENGTH: "Str", AGILITY: "Agi", STAMINA: "Sta", INTELLECT: "Int", SPIRIT: "Spi", ATTACK_POWER: "AP", CRIT_RATING: "Crit", HIT_RATING: "Hit",
-  SPELL_HEALING_DONE: "Heal", SPELL_DAMAGE_DONE: "Spell dmg", SPELL_POWER: "SP", MANA_REGENERATION: "MP5", HEALTH_REGEN: "HP5" };
+  SPELL_HEALING_DONE: "Heal", SPELL_DAMAGE_DONE: "Spell dmg", SPELL_POWER: "SP", MANA_REGENERATION: "MP5", HEALTH_REGEN: "HP5",
+  ARMOR: "Armor", BLOCK_VALUE: "Block value", DEFENSE_SKILL_RATING: "Defense", DODGE_RATING: "Dodge", PARRY_RATING: "Parry", BLOCK_RATING: "Block", EXTRA_ARMOR: "Bonus armor" };
+// Weights show 2 decimals, small ones (armor) 3.
+const weightText = (v) => String(+(+v).toFixed(Math.abs(v) < 0.1 ? 3 : 2));
 let upSpecs = null; // [{key, name, icon}] from /api/upgrades/specs
 // Edited weights per spec.
 // Restoration's key moved when its model changed (2026-12-10): weights edited under the old model
@@ -1017,6 +1021,8 @@ const weightsKey = (p) => (p === "resto" ? "upWeights:resto:2" : `upWeights:${p}
 const CONTENT = { dungeon: "Dungeon", questing: "Questing", boss: "Boss" };
 function statLine(it) {
   const parts = Object.entries(it.stats || {}).filter(([, v]) => v).map(([k, v]) => `+${v} ${STAT_SHORT[k] || k.toLowerCase().replace(/_/g, " ")}`);
+  if (it.block) parts.unshift(`${it.block} block`);
+  if (it.armor) parts.unshift(`${it.armor} armor`);
   if (it.dps) parts.unshift(`${it.dps.toFixed(1)} dps`);
   const line = parts.join(" · ");
   return it.approx && line ? `<span class="approx" title="Suffix stats worked out from the game data; this slot isn't checked against a real character yet, so they may be off by a point or two.">≈ ${line}</span>` : line;
@@ -1047,7 +1053,7 @@ function dollSlot(key, side, doll, rows, open) {
       ${it ? `<span class="doll-name q${it.quality}">${esc(it.name)}</span>
         <span class="doll-sub">${it.ilvl || ""}${it.enchant ? ` <span class="doll-ench">${esc(it.enchant)}</span>` : ""}</span>`
         : `<span class="doll-name empty">${DOLL_NAME[key]}</span>`}
-      ${best ? `<span class="doll-up">▲ +${best.gain} · ${plain(best.item.price)}${ups.length > 1 ? ` <em>${ups.length} options</em>` : ""}</span>` : ""}
+      ${best ? `<span class="doll-up">▲ +${best.gain} · ${plain(best.item.price + (best.with ? best.with.price : 0))}${ups.length > 1 ? ` <em>${ups.length} options</em>` : ""}</span>` : ""}
     </span>
   </button>`;
 }
@@ -1064,14 +1070,15 @@ function upgradeList(filter, doll, rows) {
     ${icon({ id: x.id, variant: x.variant, name: x.name, icon: x.icon, quality: x.quality })}
     <div class="up-main">
       <a class="adv-item q${x.quality}" href="${itemHref(x)}">${esc(x.name)}</a>
-      <div class="item-sub">${filter ? "" : `${SLOT_NAME[r.slot] || r.slot} · `}${x.req_level > 1 ? `lvl ${x.req_level} · ` : ""}${statLine(x)}${r.ahead ? ` · <span class="tag tag-hot">level ${x.req_level}</span>` : ""}</div>
+      <div class="item-sub">${filter ? "" : `${SLOT_NAME[r.slot] || r.slot} · `}${x.req_level > 1 ? `lvl ${x.req_level} · ` : ""}${statLine(x)}${r.ahead ? ` · <span class="tag tag-hot">level ${Math.max(x.req_level, r.with ? r.with.req_level : 0)}</span>` : ""}</div>
+      ${r.with ? `<div class="item-sub">${money(x.price)} ${factionName(x.house)} · with <a class="q${r.with.quality}" href="${itemHref(r.with)}">${esc(r.with.name)}</a> · ${r.with.req_level > 1 ? `lvl ${r.with.req_level} · ` : ""}${statLine(r.with)} · ${money(r.with.price)} ${factionName(r.with.house)}</div>` : ""}
       <div class="up-deltas">${r.health ? `<span>${signed(r.health)} health</span>` : ""}${r.mana ? `<span>${signed(r.mana)} mana</span>` : ""}${r.spirit ? `<span>${signed(r.spirit)} spirit</span>` : ""}${[...(x.flags || []), ...(r.unscored || []).map((k) => `${(STAT_FULL[k] || k.replace(/_/g, " ")).toLowerCase()} not scored`)].map((f) => `<span class="vol">${esc(f)}</span>`).join("")}</div>
     </div>
-    <div class="up-num"><div class="line"><b>+${r.gain}</b><small>${r.per_gold}/g</small></div><div class="line">${money(x.price)}<small>${factionName(x.house)}</small></div></div>
+    <div class="up-num"><div class="line"><b>+${r.gain}</b><small>${r.per_gold}/g</small></div><div class="line">${money(x.price + (r.with ? r.with.price : 0))}<small>${r.with ? "for both" : factionName(x.house)}</small></div></div>
   </li>`; }).join("")}</ol>${list.length > 60 ? `<p class="fine">Top 60 of ${list.length}. Raise the minimum gain or set a max price to narrow it.</p>` : ""}`;
 }
 const SLOT_NAME = { HEAD: "Head", NECK: "Neck", SHOULDER: "Shoulder", BACK: "Back", CHEST: "Chest", WRIST: "Wrist", HAND: "Hands",
-  WAIST: "Waist", LEGS: "Legs", FEET: "Feet", FINGER: "Ring", TRINKET: "Trinket", MAIN_HAND: "Main hand", OFF_HAND: "Off hand", RANGED: "Idol / ranged" };
+  WAIST: "Waist", LEGS: "Legs", FEET: "Feet", FINGER: "Ring", TRINKET: "Trinket", MAIN_HAND: "Main hand", OFF_HAND: "Off hand", RANGED: "Relic / ranged" };
 const DOLL_STATS = [["health", "Health", "hp"], ["power", "Mana", "mana"], ["strength", "Strength", "str"], ["agility", "Agility", "agi"],
   ["stamina", "Stamina", "sta"], ["intellect", "Intellect", "int"], ["spirit", "Spirit", "spi"], ["attack_power", "Attack power", "ap"], ["melee_crit", "Crit", "crit"]];
 const INV_NAME = { HEAD: "head", NECK: "neck", SHOULDER: "shoulder", CLOAK: "back", CHEST: "chest", ROBE: "robe", WRIST: "wrist",
@@ -1093,6 +1100,7 @@ const fromModel = (d, k) => !!d.model && d.base_weights && k in d.base_weights &
 // modelLine explains the Restoration weights: the sheet they came from and what each is made of.
 function modelLine(m) {
   if (m.kind === "feral") return feralLine(m);
+  if (m.kind === "prot") return protLine(m);
   const r = m.result, p = m.profile, x = r.Per10, sh = m.sheet, n = (v) => (+v).toFixed(2);
   let head, gains;
   if (p.Mode === "drink") {
@@ -1115,9 +1123,21 @@ function feralLine(m) {
     (expertise ${n(r.Exp)}, haste ${n(r.Haste)} per 1%: no item listed carries them). Cat Form from your sheet: ${Math.round(sh.ap)} AP,
     ${n(sh.crit)}% crit, ${n(sh.hit)}% hit, ${n(sh.wdps)} weapon DPS, target armor ${Math.round(sh.armor)}; ${esc(m.talents)}.</p>`;
 }
+// protLine explains the Protection weights: the fight, the damage and survival behind them.
+function protLine(m) {
+  const r = m.result, p = m.profile, sh = m.sheet, n = (x) => (+x).toFixed(2);
+  const names = { white: "white hits", seal: "Seal of Fury", judgement: "Judgement", strike: "Holy Strike", shield: "Holy Shield", aura: "Retribution Aura", consecration: "Consecration" };
+  const parts = Object.entries(r.Parts).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${names[k] || k} ${Math.round(100 * v / r.DPS)}%`).join(", ");
+  return `<p class="fine up-model"><b>${esc(p.Name)}</b> (${p.Targets} mob${p.Targets === 1 ? "" : "s"}, ${p.Delta ? `+${p.Delta} level${p.Delta === 1 ? "" : "s"}` : "your level"}): about <b>${Math.round(r.DPS)} DPS</b> (${parts}),
+    ${Math.round(r.BlockChance)}% block, Consecration up ${Math.round(100 * r.ConsUptime)}% of the time on your mana. 1% longer alive counts as ${+p.Survival.toFixed(2)}% damage.
+    Per point against 1 spell power: Stamina ${n(r.Sta)} · Strength ${n(r.Str)} · Agility ${n(r.Agi)} · Intellect ${n(r.Int)} · weapon DPS ${n(r.WeaponDPS)} · 100 armor ${n(100 * r.Armor)} · block value ${n(r.Block)}.
+    ${m.weapon === "twohand" ? `<b>Two-hander</b>: no blocking, Holy Shield or Seal of Fury absorb. ${m.shield ? "The shield you wear isn't counted against two-handers. " : ""}` : m.shield ? "" : `<b>No shield on</b>: weights are for a one-hander and shield, and having a shield is worth ${Math.round(r.ShieldBonus)} before its stats. `}From level ${sh.level}, ${Math.round(sh.hp)} health, ${Math.round(sh.mana)} mana,
+    ${Math.round(sh.sp)} spell power, ${Math.round(sh.ap)} AP, ${Math.round(sh.armor)} armor; ${esc(m.talents)}. Blessing of Wisdom, mob counts and how hard they hit are assumptions.</p>`;
+}
+const SURVIVAL = { dungeon: 1, questing: 0.5, boss: 1 }; // the server's defaults (upgrade.ProtProfiles)
 async function renderUpgrades() {
   upGen++;
-  const f = { content: store.get("upContent", "dungeon"), preset: store.get("upPreset", "feral"), buyOnce: store.get("upBuyOnce", false), character: store.get("upChar", "Sine Wave"), ahead: store.get("upAhead", false), minGain: store.get("upMinGain", 3), maxPrice: store.get("upMaxPrice", "") };
+  const f = { content: store.get("upContent", "dungeon"), preset: store.get("upPreset", "feral"), buyOnce: store.get("upBuyOnce", false), character: store.get("upChar", "Sine Wave"), ahead: store.get("upAhead", false), minGain: store.get("upMinGain", 3), maxPrice: store.get("upMaxPrice", ""), survival: store.get("upSurvival", {}), weapon: store.get("upWeapon", "") };
   if (f.character === "sine-wave") f.character = "Sine Wave";
   let open = "";
   $("#view").innerHTML = `
@@ -1125,7 +1145,9 @@ async function renderUpgrades() {
       <label>Character <input name="character" value="${esc(f.character)}" size="16" placeholder="First Last"></label>
       <input type="hidden" name="preset" value="${esc(f.preset)}">
       <details class="up-spec" id="up-spec"><summary aria-label="Spec">${specLabel(f.preset)}</summary><div class="up-spec-menu" role="listbox"></div></details>
-      <label class="up-content" ${f.preset === "resto" ? "hidden" : ""} title="The Feral weights are worked out from your sheet for this kind of content: the target's level, how often you're behind it and your finishers. Restoration picks its content from your level.">Content <select name="content">${Object.entries(CONTENT).map(([k, v]) => `<option value="${k}" ${f.content === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label class="up-content" ${f.preset === "resto" ? "hidden" : ""} title="Feral and Protection weights are worked out from your sheet for this kind of content: the target's level, how many there are and how you fight them. Restoration picks its content from your level.">Content <select name="content">${Object.entries(CONTENT).map(([k, v]) => `<option value="${k}" ${f.content === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label class="up-weapon" ${f.preset === "prot" ? "" : "hidden"} title="Two-hander: usual while levelling in Retribution talents. 1H + shield: for tanking. As worn: whichever the armory shows. Weights and the weapons listed both follow it.">Weapon <select name="weapon">${Object.entries({ "": "As worn", twohand: "Two-hander", shield: "1H + shield" }).map(([k, v]) => `<option value="${k}" ${f.weapon === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      <label class="up-survival" ${f.preset === "prot" ? "" : "hidden"} title="How much 1% longer alive is worth, in % damage. Kept for each kind of content; empty goes back to the default.">Survival <input name="survival" type="number" min="0" max="5" step="0.1" value="${esc(String(f.survival[f.content] ?? ""))}" placeholder="${SURVIVAL[f.content]}" style="width:4em"></label>
       <label title="Biggest upgrade first instead of the most per gold, and skip items more than 10 levels below you: buy once, not every few levels."><input type="checkbox" name="buyOnce" ${f.buyOnce ? "checked" : ""}> Buy once</label>
       <label><input type="checkbox" name="ahead" ${f.ahead ? "checked" : ""}> include the next 3 levels</label>
       <label>Min gain <input name="minGain" type="number" step="1" value="${esc(String(f.minGain))}" style="width:4em"></label>
@@ -1155,6 +1177,7 @@ async function renderUpgrades() {
     if (form.preset.value === b.dataset.spec) return;
     form.preset.value = b.dataset.spec;
     form.querySelector(".up-content").hidden = b.dataset.spec === "resto"; // Restoration picks content by level
+    form.querySelector(".up-survival").hidden = form.querySelector(".up-weapon").hidden = b.dataset.spec !== "prot";
     drawSpecs();
     load();
   });
@@ -1183,7 +1206,7 @@ async function renderUpgrades() {
         <h3 class="panel-title">Upgrades <span class="aside">${count(d.candidates)} usable items listed</span></h3>
         <form class="up-weights" id="up-weights" title="Points per stat point (weapon: per DPS). Hover a stat for where its weight comes from; edits are kept in this browser.">
           <span class="up-weights-name">${esc(d.preset.name)}</span>
-          ${WEIGHT_ORDER.filter((k) => k in d.weights).map((k) => `<label title="${esc(fromModel(d, k) ? `worked out from your sheet for ${d.model.profile.Name.toLowerCase()} content (see below)` : d.preset.sources[k] || "")}">${STAT_SHORT[k] || k}<input name="${k}" type="number" min="0" max="100" step="0.1" value="${+d.weights[k].toFixed(2)}"></label>`).join("")}
+          ${WEIGHT_ORDER.filter((k) => k in d.weights).map((k) => `<label title="${esc(fromModel(d, k) ? `worked out from your sheet for ${d.model.profile.Name.toLowerCase()} content (see below)` : d.preset.sources[k] || "")}">${STAT_SHORT[k] || k}<input name="${k}" type="number" min="0" max="100" step="0.1" value="${weightText(d.weights[k])}"></label>`).join("")}
           <button type="button" class="up-reset" title="Back to the preset's weights">reset</button>
         </form>
         ${d.model ? modelLine(d.model) : ""}
@@ -1195,14 +1218,25 @@ async function renderUpgrades() {
     const wf = $("#up-weights");
     wf.addEventListener("change", () => {
       const edited = {};
-      for (const el of wf.querySelectorAll("input")) if (el.value !== "" && +el.value !== +(d.base_weights || d.preset.weights)[el.name].toFixed(2)) edited[el.name] = +el.value; // inputs show 2 decimals
+      for (const el of wf.querySelectorAll("input")) if (el.value !== "" && +el.value !== +weightText((d.base_weights || d.preset.weights)[el.name])) edited[el.name] = +el.value; // compared as shown
       store.set(weightsKey(f.preset), edited);
       load();
     });
     wf.querySelector(".up-reset").addEventListener("click", () => { store.set(weightsKey(f.preset), {}); load(); });
   };
   const load = async (fresh = false) => {
-    f.character = form.character.value.trim(); f.preset = form.preset.value; store.set("upPreset", f.preset); f.content = form.content.value; store.set("upContent", f.content); f.buyOnce = form.buyOnce.checked; store.set("upBuyOnce", f.buyOnce); f.ahead = form.ahead.checked; f.minGain = form.minGain.value; f.maxPrice = form.maxPrice.value;
+    f.character = form.character.value.trim(); f.preset = form.preset.value; store.set("upPreset", f.preset);
+    if (form.content.value !== f.content) { // each kind of content keeps its own Survival
+      f.content = form.content.value;
+      form.survival.value = f.survival[f.content] ?? "";
+      form.survival.placeholder = SURVIVAL[f.content];
+    } else {
+      const v = form.survival.value;
+      if (v === "") delete f.survival[f.content]; else f.survival[f.content] = Math.min(5, Math.max(0, +v));
+      store.set("upSurvival", f.survival);
+    }
+    f.weapon = form.weapon.value; store.set("upWeapon", f.weapon);
+    store.set("upContent", f.content); f.buyOnce = form.buyOnce.checked; store.set("upBuyOnce", f.buyOnce); f.ahead = form.ahead.checked; f.minGain = form.minGain.value; f.maxPrice = form.maxPrice.value;
     store.set("upChar", f.character); store.set("upAhead", f.ahead); store.set("upMinGain", f.minGain); store.set("upMaxPrice", f.maxPrice);
     const out = $("#up-out");
     out.innerHTML = `<div class="panel"><div class="empty-state">Loading ${esc(f.character)} from the armory and scoring the auction house…</div></div>`;
@@ -1212,7 +1246,7 @@ async function renderUpgrades() {
     let res;
     try {
       const wq = Object.entries(store.get(weightsKey(f.preset), {})).map(([k, v]) => `&w_${k}=${encodeURIComponent(v)}`).join("");
-      res = await api(`/api/upgrades?character=${encodeURIComponent(f.character)}${fresh ? "&fresh=1" : ""}&preset=${encodeURIComponent(f.preset)}&content=${encodeURIComponent(f.content)}&buy_once=${f.buyOnce ? 1 : 0}&ahead=${f.ahead ? 1 : 0}&min_gain=${encodeURIComponent(f.minGain)}&max_price=${encodeURIComponent(f.maxPrice)}${wq}`);
+      res = await api(`/api/upgrades?character=${encodeURIComponent(f.character)}${fresh ? "&fresh=1" : ""}&preset=${encodeURIComponent(f.preset)}&content=${encodeURIComponent(f.content)}${f.preset === "prot" ? `&survival=${encodeURIComponent(f.survival[f.content] ?? "")}&weapon=${f.weapon}` : ""}&buy_once=${f.buyOnce ? 1 : 0}&ahead=${f.ahead ? 1 : 0}&min_gain=${encodeURIComponent(f.minGain)}&max_price=${encodeURIComponent(f.maxPrice)}${wq}`);
     } catch (err) {
       if (gen === upGen && out.isConnected) out.innerHTML = `<div class="panel">${emptyState("Couldn't load that character", esc(err.message))}</div>`;
       return;
@@ -1222,7 +1256,7 @@ async function renderUpgrades() {
     draw();
   };
   form.addEventListener("submit", (e) => { e.preventDefault(); load(true); }); // Load: always from the armory
-  form.addEventListener("change", (e) => { if (e.target.type === "checkbox" || e.target.name === "preset" || e.target.name === "content") load(); });
+  form.addEventListener("change", (e) => { if (e.target.type === "checkbox" || e.target.name === "preset" || e.target.name === "content" || e.target.name === "weapon" || e.target.name === "survival") load(); });
   load();
 }
 /* tracker: sets bought piece by piece, each piece when it's at or under its usual price */

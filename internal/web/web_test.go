@@ -299,7 +299,7 @@ func TestUpgradeSpecsListsPresetsWithIcons(t *testing.T) {
 		}
 		keys[s.Key] = true
 	}
-	if !keys["feral"] || !keys["resto"] {
+	if !keys["feral"] || !keys["resto"] || !keys["prot"] {
 		t.Fatalf("%+v", specs)
 	}
 }

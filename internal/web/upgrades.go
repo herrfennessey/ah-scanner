@@ -42,10 +42,10 @@ type character struct {
 // active, so Resto talents are known while logged out in Feral.
 type specGroup struct {
 	Active  bool                   `json:"active"`
-	Talents map[upgrade.Talent]int `json:"talents"` // the talents the Resto model uses
+	Talents map[upgrade.Talent]int `json:"talents"` // the talents the models use
 }
 
-// talentByName maps the armory's talent names to the Resto model's talents.
+// talentByName maps the armory's talent names to the models' talents.
 var talentByName = map[string]upgrade.Talent{"Heart of the Wild": upgrade.HotW, "Naturalist": upgrade.Naturalist,
 	"Bloom": upgrade.Bloom, "Gift of Nature": upgrade.GoN, "Swiftmend": upgrade.Swiftmend,
 	"Improved Rejuvenation": upgrade.ImpRejuv, "Living Spirit": upgrade.LivingSpirit, "Nature's Swiftness": upgrade.NS,
@@ -57,7 +57,17 @@ var talentByName = map[string]upgrade.Talent{"Heart of the Wild": upgrade.HotW, 
 	"Predatory Discipline": upgrade.PredatoryDiscipline, "Predatory Strikes": upgrade.PredatoryStrikes,
 	"Blood Frenzy": upgrade.BloodFrenzy, "Leader of the Pack": upgrade.LeaderOfThePack, "Natural Instinct": upgrade.NaturalInstinct,
 	"Rend and Tear": upgrade.RendAndTear, "Shifting Power": upgrade.ShiftingPower, "Savage Fury": upgrade.SavageFury,
-	"Ferocity": upgrade.Ferocity}
+	"Ferocity": upgrade.Ferocity,
+	// Paladin
+	"Redoubt": upgrade.Redoubt, "Precision": upgrade.Precision, "Shield Specialization": upgrade.ShieldSpecialization,
+	"Toughness": upgrade.Toughness, "Improved Righteous Fury": upgrade.ImpRighteousFury, "Holy Shield": upgrade.HolyShieldTalent,
+	"Reckoning": upgrade.Reckoning, "Iron Creed": upgrade.IronCreed, "Shieldsworn": upgrade.Shieldsworn,
+	"Benediction": upgrade.Benediction, "Improved Judgement": upgrade.ImpJudgement,
+	"Sanctified Judgement": upgrade.SanctifiedJudgement, "Conviction": upgrade.Conviction,
+	"Sacred Arbiter": upgrade.SacredArbiter, "Divine Intellect": upgrade.DivineIntellect,
+	"Two-Handed Weapon Specialization": upgrade.TwoHandSpec, "Divine Strength": upgrade.DivineStrength,
+	"Deflection": upgrade.Deflection, "Anticipation": upgrade.Anticipation,
+	"Champion of the Light": upgrade.ChampionOfTheLight}
 
 // dollItem is an equipped item as the paper doll shows it.
 type dollItem struct {
@@ -153,6 +163,9 @@ func (s *Server) loadCharacter(ctx context.Context, slug string, fresh bool) (*c
 					Value float64 `json:"value"`
 				} `json:"dps"`
 			} `json:"weapon"`
+			Armor struct {
+				Value float64 `json:"value"`
+			} `json:"armor"`
 			Level struct {
 				Value int `json:"value"`
 			} `json:"level"`
@@ -229,15 +242,23 @@ func (s *Server) loadCharacter(ctx context.Context, slug string, fresh bool) (*c
 		}
 		it := upgrade.Item{ID: e.Item.ID, Variant: variant, Name: e.Name,
 			Quality: qualities[e.Quality.Type], InvType: e.InvType.Type, Stats: st, DPS: e.Weapon.DPS.Value,
-			Flags: spellFlags(e.Spells)}
+			Flags: spellFlags(e.Spells), Armor: e.Armor.Value}
 		s.Store.DB.QueryRowContext(ctx, `SELECT COALESCE(icon,'') FROM item WHERE id=?`, it.ID).Scan(&it.Icon)
 		if it.Icon == "" {
 			it.Icon = s.itemIcon(ctx, it.ID)
+		}
+		if it.InvType == "SHIELD" {
+			it.Block = upgrade.ShieldBlockValue(s.itemLevel(ctx, it.ID, e.Level.Value), it.Quality)
 		}
 		// The armory's stats include enchants (e.g. "Stamina +3 and Armor +24"), which the
 		// calculation can't separate: only unenchanted items test the suffix columns.
 		if variant != "" && len(e.Enchants) == 0 {
 			s.checkSuffix(ctx, c.Name+" "+c.Surname, e.Name, it, e.Level.Value)
+		}
+		// The armory leaves out a caster weapon's hidden power, as the item API does; its damage is right.
+		// Spell power it does list is an enchant's or a suffix's, and comes on top.
+		for k, v := range upgrade.CasterPower(it.ID, s.itemLevel(ctx, it.ID, e.Level.Value), it.Quality) {
+			it.Stats[k] += v
 		}
 		d := &dollItem{Item: it, ILvl: e.Level.Value}
 		for _, en := range e.Enchants {
@@ -250,6 +271,28 @@ func (s *Server) loadCharacter(ctx context.Context, slug string, fresh bool) (*c
 		charCache.Store(slug, c)
 	}
 	return c, nil
+}
+
+// itemLevel is an equipped item's level: the armory's when it gives one (it often doesn't), else the
+// stored item's, else the item API's; 0 if none knows it.
+func (s *Server) itemLevel(ctx context.Context, id int64, armory int) int {
+	if armory > 0 {
+		return armory
+	}
+	var lvl int
+	s.Store.DB.QueryRowContext(ctx, `SELECT COALESCE(item_level,0) FROM item WHERE id=?`, id).Scan(&lvl)
+	if lvl > 0 || s.API == nil {
+		return lvl
+	}
+	for _, ns := range s.Cfg.StaticNamespaces {
+		var it struct {
+			Level int `json:"level"`
+		}
+		if s.API.GetJSON(ctx, "/data/wow/item/"+strconv.FormatInt(id, 10), url.Values{"namespace": {ns}}, &it) == nil && it.Level > 0 {
+			return it.Level
+		}
+	}
+	return 0
 }
 
 // checkSuffix tests the suffix calculation against an equipped item's real stats: the armory
@@ -299,8 +342,8 @@ func (s *Server) itemIcon(ctx context.Context, id int64) string {
 
 var qualities = map[string]int{"POOR": 0, "COMMON": 1, "UNCOMMON": 2, "RARE": 3, "EPIC": 4, "LEGENDARY": 5}
 
-// candidates: every equippable (item, variant) listed now on the tradeable houses, cheapest house.
-func (s *Server) candidates(ctx context.Context) ([]upgrade.Item, error) {
+// candidates: every (item, variant) a class can equip listed now on the tradeable houses, cheapest house.
+func (s *Server) candidates(ctx context.Context, charClass string) ([]upgrade.Item, error) {
 	hs, err := s.houseList(ctx)
 	if err != nil {
 		return nil, err
@@ -336,6 +379,7 @@ func (s *Server) candidates(ctx context.Context) ([]upgrade.Item, error) {
 		stats   map[string]float64
 		flags   []string
 		dps     float64
+		armor   float64
 	}
 	tips := map[int64]*tip{}
 	rows, err := s.Store.DB.QueryContext(ctx, `SELECT id, COALESCE(item_level,0), tooltip FROM item WHERE class IN ('Armor','Weapon') AND tooltip IS NOT NULL AND tooltip != 'null'`)
@@ -366,29 +410,39 @@ func (s *Server) candidates(ctx context.Context) ([]upgrade.Item, error) {
 					Value float64 `json:"value"`
 				} `json:"dps"`
 			} `json:"weapon"`
+			Armor struct {
+				Value float64 `json:"value"`
+			} `json:"armor"`
 		}
 		if json.Unmarshal([]byte(raw), &t) != nil {
 			continue
 		}
-		tips[id] = &tip{ilvl, t.InvType.Type, t.Class.ID, t.Sub.ID, statsOf(t.Stats), spellFlags(t.Spells), t.Weapon.DPS.Value}
+		tips[id] = &tip{ilvl, t.InvType.Type, t.Class.ID, t.Sub.ID, statsOf(t.Stats), spellFlags(t.Spells), t.Weapon.DPS.Value, t.Armor.Value}
 	}
 	rows.Close()
 	var out []upgrade.Item
 	for _, it := range best {
 		t := tips[it.ID]
-		if t == nil || !upgrade.Usable(t.class, t.sub) {
+		if t == nil || !upgrade.Usable(charClass, t.class, t.sub) {
 			continue
 		}
-		it.InvType, it.DPS = t.invType, t.dps
-		if lvl := upgrade.ProficiencyLevel(t.class, t.sub); lvl > it.ReqLevel {
+		it.InvType, it.DPS, it.Armor = t.invType, t.dps, t.armor
+		if it.InvType == "SHIELD" {
+			it.Block = upgrade.ShieldBlockValue(t.ilvl, it.Quality)
+		}
+		if lvl := upgrade.ProficiencyLevel(charClass, t.class, t.sub); lvl > it.ReqLevel {
 			it.ReqLevel = lvl // e.g. polearms: not wieldable before the skill is learned
 		}
 		it.Stats = map[string]float64{}
 		for k, v := range t.stats {
 			it.Stats[k] = v
 		}
+		for k, v := range upgrade.CasterPower(it.ID, t.ilvl, it.Quality) {
+			it.Stats[k] += v
+		}
 		it.Flags = append([]string{}, t.flags...)
 		if it.Variant != "" {
+			it.DPS *= upgrade.SuffixDPSShare(it.ID, it.Variant, it.InvType)
 			st, verified, unknown := upgrade.SuffixStats(it.Variant, t.ilvl, it.Quality, t.invType)
 			if st == nil && suffix.Name(it.Variant) != "" {
 				it.Flags = append(it.Flags, "suffix not computed")
@@ -424,6 +478,10 @@ func (s *Server) apiUpgrades(w http.ResponseWriter, r *http.Request) {
 		fail(w, 502, err)
 		return
 	}
+	if c.Class != preset.Class {
+		fail(w, 422, fmt.Errorf("%s is a %s spec and %s is a %s: pick another spec", preset.Name, preset.Class, c.Name, c.Class))
+		return
+	}
 	weights := map[string]float64{}
 	for k, v := range preset.Weights {
 		weights[k] = v
@@ -431,6 +489,7 @@ func (s *Server) apiUpgrades(w http.ResponseWriter, r *http.Request) {
 	// Restoration: Spirit, MP5, Intellect and crit come from the model on this character's sheet
 	// (upgrade.ComputeResto) for the profile of its level; the Content selector is Feral's.
 	var model any
+	o := upgrade.Options{Level: c.Level, MinGain: 3, HealthPerSt: upgrade.HealthPerStamina, Ignore: preset.Ignore}
 	switch q.Get("preset") {
 	case "resto":
 		m, err := restoModel(c)
@@ -440,6 +499,21 @@ func (s *Server) apiUpgrades(w http.ResponseWriter, r *http.Request) {
 		}
 		for k, v := range m.weights {
 			weights[k] = v
+		}
+		model = m
+	case "prot":
+		m, err := protModel(c, q.Get("content"), q.Get("survival"), q.Get("weapon"))
+		if err != nil {
+			fail(w, 422, fmt.Errorf("can't work out Protection weights for this character: %w", err))
+			return
+		}
+		for k, v := range m.weights {
+			weights[k] = v
+		}
+		if o.TwoHand = m.Weapon == "twohand"; o.TwoHand {
+			o.Ignore = append(append([]string{}, o.Ignore...), "BLOCK_RATING", "BLOCK_VALUE")
+		} else {
+			o.NeedShield, o.ShieldBonus = true, m.Result.ShieldBonus
 		}
 		model = m
 	default:
@@ -464,14 +538,13 @@ func (s *Server) apiUpgrades(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	cands, err := s.candidates(r.Context())
+	cands, err := s.candidates(r.Context(), c.Class)
 	if err != nil {
 		fail(w, 500, err)
 		return
 	}
-	o := upgrade.Options{Level: c.Level, MinGain: 3, HealthPerSt: 10, Ignore: preset.Ignore}
 	if c.Race == "Tauren" {
-		o.HealthPerSt = 10.5 // Endurance (guide 1)
+		o.HealthPerSt *= 1.05 // Endurance (guide 1)
 	}
 	if q.Get("buy_once") == "1" {
 		o.BuyOnce, o.MaxBelow = true, 10
@@ -542,6 +615,99 @@ func feralModel(c *character, content string) (feralModelOut, error) {
 		// No listed item carries expertise or haste, so those weights are shown but not applied.
 		weights: map[string]float64{"STRENGTH": res.Str, "AGILITY": res.Agi, "CRIT_RATING": res.Crit / 14,
 			"HIT_RATING": res.Hit / 10, "DPS": res.WeaponDPS}}, nil
+}
+
+// protModelOut is the Protection paladin model's result for the page: the weights it set and why.
+type protModelOut struct {
+	Kind    string              `json:"kind"` // "prot"
+	Content string              `json:"content"`
+	Profile upgrade.ProtProfile `json:"profile"`
+	Sheet   map[string]float64  `json:"sheet"`
+	Shield  bool                `json:"shield"` // worn on the armory
+	Weapon  string              `json:"weapon"` // weighed for: "twohand" or "shield"
+	Talents string              `json:"talents"`
+	Result  upgrade.ProtWeights `json:"result"`
+	weights map[string]float64
+}
+
+// protModel runs the Protection model on the armory sheet, which already holds the passive talents
+// (Toughness, Conviction, Deflection). Hit, MP5 and the shield's block value come from the gear.
+// survival overrides the content's worth of 1% longer alive.
+func protModel(c *character, content, survival, weapon string) (protModelOut, error) {
+	if err := needStats(c, "strength", "intellect", "health", "power", "attack_power", "spell_power", "melee_crit", "spell_crit",
+		"armor", "dodge", "parry", "block", "main_hand_speed"); err != nil {
+		return protModelOut{}, err
+	}
+	prof, ok := upgrade.ProtProfiles[content]
+	if !ok {
+		content, prof = "dungeon", upgrade.ProtProfiles["dungeon"]
+	}
+	if v, err := strconv.ParseFloat(survival, 64); err == nil && v >= 0 && v <= 5 {
+		prof.Survival = v
+	}
+	in := upgrade.ProtInputs{Level: c.Level, Talents: upgrade.DefaultProtTalents(c.Level)}
+	tsrc := "default levelling build"
+	if g, ok := c.Specs["Protection"]; ok && len(g.Talents) > 0 {
+		in.Talents, tsrc = g.Talents, "Protection talents from the armory"
+	} else {
+		// A levelling build can still sit mostly in Retribution. With both groups in one tree, specGroups
+		// may keep only the inactive one.
+		best := specGroup{}
+		for name, g := range c.Specs {
+			if len(g.Talents) > 0 && (len(best.Talents) == 0 || g.Active && !best.Active) {
+				best = g
+				in.Talents, tsrc = g.Talents, name+" talents from the armory"
+			}
+		}
+	}
+	in.Str, in.HP, in.Mana, in.AP = c.Stats["strength"], c.Stats["health"], c.Stats["power"], c.Stats["attack_power"]
+	in.SP, in.MeleeCrit, in.SpellCrit = c.Stats["spell_power"], c.Stats["melee_crit"], c.Stats["spell_crit"]
+	in.Armor, in.Dodge, in.Parry, in.Block = c.Stats["armor"], c.Stats["dodge"], c.Stats["parry"], c.Stats["block"]
+	in.WeaponSpeed, in.Int = c.Stats["main_hand_speed"], c.Stats["intellect"]
+	var rating, itemArmor float64
+	for slot, items := range c.Equipped {
+		for _, it := range items {
+			rating += it.Stats["HIT_RATING"]
+			itemArmor += it.Armor
+			in.MP5 += it.Stats["MANA_REGENERATION"]
+			if slot == "MAIN_HAND" {
+				in.WeaponDPS = math.Max(in.WeaponDPS, it.DPS)
+				in.WornTwoHand = in.WornTwoHand || it.InvType == "TWOHWEAPON"
+			}
+			if it.InvType == "SHIELD" {
+				in.Shield, in.ShieldBlock, in.ShieldArmor = true, it.Block, it.Armor
+			}
+		}
+	}
+	in.HitPct = rating / 10
+	if g, ok := c.Specs["Protection"]; ok && !g.Active && len(g.Talents) > 0 {
+		for _, act := range c.Specs { // the sheet was taken in the other group
+			if act.Active {
+				in.Respec(act.Talents, in.Talents, itemArmor)
+				tsrc += " (sheet rescaled from the active spec)"
+			}
+		}
+	}
+	in.TwoHand = in.WornTwoHand
+	if weapon == "twohand" || weapon == "shield" { // else as worn
+		in.TwoHand = weapon == "twohand"
+	}
+	weapon = "shield"
+	if in.TwoHand {
+		weapon = "twohand"
+	}
+	res, err := upgrade.ComputeProt(in, prof)
+	if err != nil {
+		return protModelOut{}, err
+	}
+	return protModelOut{Kind: "prot", Content: content, Profile: prof, Shield: in.Shield, Weapon: weapon, Talents: tsrc, Result: res,
+		Sheet: map[string]float64{"level": float64(c.Level), "sp": in.SP, "ap": in.AP, "hp": in.HP, "mana": in.Mana, "armor": in.Armor},
+		// Ratings per 1% (client combat ratings): crit 14, hit 10, dodge 12, parry 15, block 5.
+		weights: map[string]float64{"SPELL_POWER": 1, "SPELL_DAMAGE_DONE": 1, "STRENGTH": res.Str, "AGILITY": res.Agi,
+			"STAMINA": res.Sta, "INTELLECT": res.Int, "ATTACK_POWER": res.AP, "MANA_REGENERATION": res.MP5, "DPS": res.WeaponDPS,
+			"CRIT_RATING": res.Crit / 14, "HIT_RATING": res.Hit / 10, "DODGE_RATING": res.Dodge / 12, "PARRY_RATING": res.Parry / 15,
+			"BLOCK_RATING": res.BlockPct / 5, "DEFENSE_SKILL_RATING": res.Defense, "ARMOR": res.Armor, "EXTRA_ARMOR": res.Armor,
+			"BLOCK_VALUE": res.Block}}, nil
 }
 
 // restoModelOut is the Restoration model's result for the page: the weights it set and why.
