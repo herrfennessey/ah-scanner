@@ -165,17 +165,18 @@ back from the armory, whichever is active), and the page explains each one:
   worth in % damage: 1 in dungeons and on bosses, 0.5 questing, editable on the page. Damage is
   white hits, Seal and Judgement of Fury, Consecration as far as mana lasts, Holy Strike, Holy
   Shield and Retribution Aura on 3 (questing), 4 (dungeon) or 1 (boss) mobs, with Blessing of Wisdom
-  up; Champion of the Light's spell power from Intellect counts too (EV-0266). Survival is health, armor, avoidance, block and Seal of Fury's absorb against a normal
-  creature's damage by level. Spell ranks and coefficients are the game files' after the 2026-12-05
-  hotfix (`wowsims/forever` EV-0262, 0189, 0045, 0245), which levelling guides from before it
-  overstate; Holy Strike's weapon percent also scales its spell power. Crit, mana and health per
-  stat come from the client's `PlayerExpectedStat`. A shield's block value is Classic's table by
-  item level, as combat logs show; the item API's `shield_block` is retail's formula. **Weapon**
-  picks what to weigh and list: two-handers (usual while levelling in Retribution talents; no block,
-  Holy Shield or absorb), or one-handers and shields, offered as pairs to someone in a two-hander.
-  It starts as whatever is worn. Mob counts, how hard elites hit and how long a mana bar should last
-  are stated assumptions. Threat, weapon speed, and Spirit's regeneration between casts and pulls
-  aren't valued.
+  up; Champion of the Light's spell power from Intellect counts too (EV-0266). Survival is health,
+  armor, avoidance, block and Seal of Fury's absorb against a normal creature's damage by level.
+  Spell ranks and coefficients are the game files' after the 2026-12-05 hotfix (`wowsims/forever`
+  EV-0262, 0189, 0045, 0245), which levelling guides from before it overstate; Holy Strike's weapon
+  percent also scales its spell power. Crit, mana and health per stat come from the client's
+  `PlayerExpectedStat`. A shield's block value is Classic's table by item level, as combat logs
+  show; the item API's `shield_block` is retail's formula. **Weapon** picks what to weigh and list:
+  two-handers (usual while levelling in Retribution talents; no block, Holy Shield or absorb), or
+  one-handers and shields, offered as pairs to someone in a two-hander. It starts as whatever is
+  worn. Mob counts, how hard elites hit and how long a mana bar should last are stated assumptions.
+  Cloth and leather are left out unless asked for (cloaks aside). Threat, weapon speed, and Spirit's
+  regeneration between casts and pulls aren't valued.
 
 Caster weapons carry spell power or healing the item API doesn't list, and caster suffixes ("of the
 Sorcerer", "of the Physician"…) lower a weapon's listed damage to 2/3 (29/39 on two-handers). Both

@@ -119,6 +119,12 @@ func Usable(charClass string, class, subclass int) bool {
 	return ok
 }
 
+// LightArmor reports whether an item is cloth or leather in an armor slot. Cloaks are all cloth and
+// don't count.
+func LightArmor(class, subclass int, invType string) bool {
+	return class == 4 && (subclass == 1 || subclass == 2) && invType != "CLOAK"
+}
+
 // ProficiencyLevel is the level a class learns the armor or weapon skill at (Plate: 40, Polearms:
 // 20); 0 when it is known from the start.
 func ProficiencyLevel(charClass string, class, subclass int) int {

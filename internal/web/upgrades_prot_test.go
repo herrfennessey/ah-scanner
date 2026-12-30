@@ -39,6 +39,9 @@ func protServer(t *testing.T) *httptest.Server {
 	items = append(items, gearItem(4122, "Bookmaker's Scepter", "WEAPONMAINHAND", 2, 4, 37, 24, `,"weapon":{"dps":{"value":13}}`+
 		stats(`{"type":{"type":"INTELLECT"},"value":6}`)))
 	items = append(items, gearItem(3210, "Brutal War Axe", "TWOHWEAPON", 2, 1, 28, 23, `,"weapon":{"dps":{"value":30}}`))
+	sta := stats(`{"type":{"type":"STAMINA"},"value":9}`)
+	items = append(items, gearItem(900005, "Test Robe", "ROBE", 4, 1, 26, 21, sta), gearItem(900006, "Test Leather", "LEGS", 4, 2, 26, 21, sta),
+		gearItem(900007, "Test Cloak", "CLOAK", 4, 1, 26, 21, sta))
 	var ls []listing.Listing
 	for i, it := range items {
 		if err := st.SetItem(ctx, it); err != nil {
@@ -145,6 +148,21 @@ func TestProtWeaponParameter(t *testing.T) {
 		}
 		if want == "twohand" && (axes[""] != 30 || axes["b12911"] < 22.3 || axes["b12911"] > 22.31) {
 			t.Errorf("axe DPS by suffix: %v", axes)
+		}
+	}
+}
+
+// Cloth and leather are hidden for a tank unless asked for; cloaks, always cloth, stay.
+func TestProtHidesLightArmor(t *testing.T) {
+	srv := protServer(t)
+	for query, light := range map[string]bool{"": false, "&light=0": false, "&light=1": true} {
+		_, out := getUpgrades(t, srv, "character=test-pally&preset=prot&content=dungeon&min_gain=0"+query)
+		got := map[int64]bool{}
+		for _, r := range out.Rows {
+			got[r.Item.ID] = true
+		}
+		if got[900005] != light || got[900006] != light || !got[900007] || !got[900004] {
+			t.Errorf("%q: robe %v, leather %v, cloak %v, mail %v", query, got[900005], got[900006], got[900007], got[900004])
 		}
 	}
 }
