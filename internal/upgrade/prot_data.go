@@ -72,7 +72,9 @@ var (
 	strikeRanks = []protRank{{6, 12, 0.1, 5, 5, 0.25}, {12, 17, 0.1, 5, 9, 0.29}, {20, 19, 0.2, 5, 12, 0.32}, {28, 24, 0.3, 5, 14, 0.36},
 		{36, 31, 1, 5, 16, 0.39}, {44, 53, 1.5, 5, 17, 0.43}, {52, 68, 2.8, 5, 19, 0.46}, {60, 93, 3.2, 5, 20, 0.50}}
 	holyShieldRanks = []protRank{{learn: 30, dmg: 62, cost: 100}, {learn: 40, dmg: 90, cost: 150}, {learn: 50, dmg: 125, cost: 195}, {learn: 60, dmg: 181, cost: 240}}
-	retAuraRanks    = []protRank{{learn: 16, dmg: 5}, {learn: 26, dmg: 8}, {learn: 36, dmg: 12}, {learn: 46, dmg: 16}, {learn: 56, dmg: 20}}
+	// Blessing of Wisdom: dmg is mana per 5 s.
+	wisdomRanks  = []protRank{{learn: 14, dmg: 12}, {learn: 24, dmg: 18}, {learn: 34, dmg: 24}, {learn: 44, dmg: 30}, {learn: 54, dmg: 36}, {learn: 60, dmg: 40}}
+	retAuraRanks = []protRank{{learn: 16, dmg: 5}, {learn: 26, dmg: 8}, {learn: 36, dmg: 12}, {learn: 46, dmg: 16}, {learn: 56, dmg: 20}}
 )
 
 // Paladin talents the model uses.

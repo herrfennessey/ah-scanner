@@ -1132,7 +1132,7 @@ function protLine(m) {
     ${Math.round(r.BlockChance)}% block, Consecration up ${Math.round(100 * r.ConsUptime)}% of the time on your mana. 1% longer alive counts as ${+p.Survival.toFixed(2)}% damage.
     Per point against 1 spell power: Stamina ${n(r.Sta)} · Strength ${n(r.Str)} · Agility ${n(r.Agi)} · Intellect ${n(r.Int)} · weapon DPS ${n(r.WeaponDPS)} · 100 armor ${n(100 * r.Armor)} · block value ${n(r.Block)}.
     ${m.shield ? "" : `<b>No shield on</b>: weights are for a one-hander and shield, and having a shield is worth ${Math.round(r.ShieldBonus)} before its stats. `}From level ${sh.level}, ${Math.round(sh.hp)} health, ${Math.round(sh.mana)} mana,
-    ${Math.round(sh.sp)} spell power, ${Math.round(sh.ap)} AP, ${Math.round(sh.armor)} armor; ${esc(m.talents)}. Mob counts and how hard they hit are assumptions.</p>`;
+    ${Math.round(sh.sp)} spell power, ${Math.round(sh.ap)} AP, ${Math.round(sh.armor)} armor; ${esc(m.talents)}. Blessing of Wisdom, mob counts and how hard they hit are assumptions.</p>`;
 }
 const SURVIVAL = { dungeon: 1, questing: 0.5, boss: 1 }; // the server's defaults (upgrade.ProtProfiles)
 async function renderUpgrades() {

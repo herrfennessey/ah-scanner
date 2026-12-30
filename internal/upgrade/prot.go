@@ -119,6 +119,7 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 		}
 	}
 	blocks := swings * block
+	crit := math.Min(pc(5+up-def), math.Max(0, open-block))
 
 	// Hitting. Mobs are faced, so they parry too.
 	tb := catTable(p.Delta)
@@ -136,8 +137,8 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 		norm = 3.3 // a two-hander
 	}
 	parts := map[string]float64{}
-	// White swings, with Reckoning's extra ones (8% a rank per block, once per 1.5 s).
-	rate := 1/in.WeaponSpeed + 0.08*rank(Reckoning)*math.Min(blocks, 1/1.5)
+	// White swings, with Reckoning's extra ones (8% a rank per block, once per 1.5 s; 20% per crit taken).
+	rate := 1/in.WeaponSpeed + rank(Reckoning)*(0.08*math.Min(blocks, 1/1.5)+0.2*swings*crit)
 	critW := math.Min(mc, math.Max(0, land-tb.glance))
 	parts["white"] = rate * (in.WeaponDPS + in.AP/14) * in.WeaponSpeed * am * (land - tb.glance - critW + tb.glance*tb.gMult + 2*critW)
 	sealHit := 0.0
@@ -165,7 +166,8 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 	uptime := 0.0
 	if cons, ok := rankAt(consRanks, L); ok {
 		seal, _ := rankAt(sealRanks, L)
-		income := in.Mana/p.BarSec + in.MP5/5
+		// Blessing of Wisdom is the one blessing the levelling guide keeps up; the sheet is unbuffed.
+		income := in.Mana/p.BarSec + (in.MP5+rankDamage(wisdomRanks, L))/5
 		if in.Shield {
 			spec := 0.5 * rank(ShieldSpecialization) * shieldMana * in.Mana
 			income += spec * blocks / (1 + 3*blocks) // once per 3 s
@@ -173,12 +175,15 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 				income += spec * land / strikeCD
 			}
 		}
-		spend := (seal.cost/30 + judgeManaPct*protBaseMana[L]/judgeCD + st.cost/strikeCD) * (1 - 0.02*rank(Benediction))
+		cheap := 1 - 0.02*rank(Benediction)
+		spend := (seal.cost/30 + judgeManaPct*protBaseMana[L]/judgeCD + st.cost/strikeCD) * cheap
 		if hasShieldSpell {
-			spend += hsRank.cost / 10 * (1 - 0.02*rank(Benediction))
+			spend += hsRank.cost / 10 * cheap
 		}
-		spend -= rank(SanctifiedJudgement) / 3 * 0.6 * seal.cost / judgeCD // 60% of the seal's cost back
-		uptime = clamp01((income - spend) / (cons.cost * (1 - 0.02*rank(Benediction)) / consSecs))
+		// Sanctified Judgement: 33/66/100% chance of 20/40/60% of the seal's cost back.
+		refund := []float64{0, 0.33 * 0.2, 0.66 * 0.4, 0.6}[max(0, min(t[SanctifiedJudgement], 3))]
+		spend -= refund * seal.cost * cheap / judgeCD
+		uptime = clamp01((income - spend) / (cons.cost * cheap / consSecs))
 		parts["consecration"] = uptime * math.Min(n, consTargets) * (rankDamage(consRanks, L) + consCoef*in.SP) * sCrit
 	}
 	var dps float64
@@ -190,7 +195,6 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 	taken := (1 - 0.04*rank(ImpRighteousFury)) * (1 - 0.02*rank(IronCreed)*math.Min(1, 6/strikeCD))
 	arm := 1 - math.Min(0.75, in.Armor/(in.Armor+400+85*float64(mobL)))
 	swing := mobDPS[mobL] * mobSwing * p.HitMult * arm * taken
-	crit := math.Min(pc(5+up-def), math.Max(0, open-block))
 	bv := math.Max(0, 0.05*in.Str-1) + in.ShieldBlock*(1+0.15*rank(ShieldSpecialization))
 	perSwing := swing*(open-block+crit) + block*math.Max(0, swing-bv)
 	inc := swings * perSwing

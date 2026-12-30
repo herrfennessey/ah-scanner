@@ -198,3 +198,44 @@ func TestFindShieldBonus(t *testing.T) {
 		}
 	}
 }
+
+// Sanctified Judgement is a 33/66/100% chance of 20/40/60% of the seal's cost, after Benediction's cut.
+func TestProtSanctifiedJudgementRefund(t *testing.T) {
+	p := ProtProfiles["dungeon"]
+	uptime := func(rank int) float64 {
+		in := protAt(25)
+		in.Talents = map[Talent]int{Benediction: 5, SanctifiedJudgement: rank}
+		return protState(in, p).uptime
+	}
+	full := uptime(3) - uptime(0)
+	// 60 mana seal at 90%, every 10 s, against Consecration's 135 at 90% over 8 s.
+	closeTo(t, "rank 3", full, 0.6*60*0.9/10/(135*0.9/8), 1e-9)
+	closeTo(t, "rank 1 share", (uptime(1)-uptime(0))/full, 0.33*0.2/0.6, 1e-9)
+	closeTo(t, "rank 2 share", (uptime(2)-uptime(0))/full, 0.66*0.4/0.6, 1e-9)
+}
+
+// Reckoning also answers crits taken (20% a rank), so it swings for a paladin who can't block.
+func TestProtReckoningOnCrits(t *testing.T) {
+	in := protAt(50)
+	in.Shield = false
+	in.Talents = map[Talent]int{}
+	p := ProtProfiles["dungeon"]
+	none := protState(in, p).parts["white"]
+	in.Talents[Reckoning] = 5
+	// 4 mobs every 2 s, 5.2% crits a level up: 0.104 more swings a second on top of 1/2.6.
+	closeTo(t, "white hits", protState(in, p).parts["white"]/none, 1+0.104*2.6, 1e-9)
+}
+
+func TestProtBlessingOfWisdom(t *testing.T) {
+	for level, want := range map[int]float64{13: 0, 14: 12, 24: 18, 53: 30, 60: 40} {
+		closeTo(t, "blessing", rankDamage(wisdomRanks, level), want, 0)
+	}
+	in := protAt(25)
+	in.Talents = map[Talent]int{}
+	in.Mana, in.Shield = 5000, false
+	// 5000 mana over 120 s and 18 every 5 s, less seal, judgement and strike.
+	spend := 60.0/30 + 0.06*protBaseMana[25]/10 + 12.0/10
+	p := ProtProfiles["dungeon"]
+	p.BarSec = 1000
+	closeTo(t, "uptime", protState(in, p).uptime, (5000.0/1000+18.0/5-spend)/(135.0/8), 1e-9)
+}
