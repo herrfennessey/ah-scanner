@@ -90,6 +90,9 @@ func TestProtUpgrades(t *testing.T) {
 	if r := rows[4820]; r.With == nil || r.With.ID != 900001 || r.Item.Block != 9 || r.Item.Armor != 495 {
 		t.Errorf("shield should come with the one-hander: %+v", r)
 	}
+	if r := rows[4820]; r.Health != 45 { // +3 Stamina at 15 health each
+		t.Errorf("health %v, want 45", r.Health)
+	}
 	if r := rows[900001]; r.With == nil || r.With.ID != 4820 {
 		t.Errorf("one-hander should come with the shield: %+v", r)
 	}

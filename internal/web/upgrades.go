@@ -477,7 +477,7 @@ func (s *Server) apiUpgrades(w http.ResponseWriter, r *http.Request) {
 	// Restoration: Spirit, MP5, Intellect and crit come from the model on this character's sheet
 	// (upgrade.ComputeResto) for the profile of its level; the Content selector is Feral's.
 	var model any
-	o := upgrade.Options{Level: c.Level, MinGain: 3, HealthPerSt: 10, Ignore: preset.Ignore}
+	o := upgrade.Options{Level: c.Level, MinGain: 3, HealthPerSt: upgrade.HealthPerStamina, Ignore: preset.Ignore}
 	switch q.Get("preset") {
 	case "resto":
 		m, err := restoModel(c)
@@ -528,7 +528,7 @@ func (s *Server) apiUpgrades(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Race == "Tauren" {
-		o.HealthPerSt = 10.5 // Endurance (guide 1)
+		o.HealthPerSt *= 1.05 // Endurance (guide 1)
 	}
 	if q.Get("buy_once") == "1" {
 		o.BuyOnce, o.MaxBelow = true, 10
