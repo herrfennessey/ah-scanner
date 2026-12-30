@@ -170,10 +170,12 @@ back from the armory, whichever is active), and the page explains each one:
   hotfix (`wowsims/forever` EV-0262, 0189, 0045, 0245), which levelling guides from before it
   overstate; Holy Strike's weapon percent also scales its spell power. Crit, mana and health per
   stat come from the client's `PlayerExpectedStat`. A shield's block value is Classic's table by
-  item level, as combat logs show; the item API's `shield_block` is retail's formula. In a
-  two-hander, one-handers and shields are offered as pairs. Mob counts, how hard elites hit and how
-  long a mana bar should last are stated assumptions. Threat, weapon speed, and Spirit's
-  regeneration between casts and pulls aren't valued.
+  item level, as combat logs show; the item API's `shield_block` is retail's formula. **Weapon**
+  picks what to weigh and list: two-handers (usual while levelling in Retribution talents; no block,
+  Holy Shield or absorb), or one-handers and shields, offered as pairs to someone in a two-hander.
+  It starts as whatever is worn. Mob counts, how hard elites hit and how long a mana bar should last
+  are stated assumptions. Threat, weapon speed, and Spirit's regeneration between casts and pulls
+  aren't valued.
 
 Caster weapons carry spell power or healing the item API doesn't list, and caster suffixes ("of the
 Sorcerer", "of the Physician"…) lower a weapon's listed damage to 2/3 (29/39 on two-handers). Both

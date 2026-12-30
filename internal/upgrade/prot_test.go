@@ -168,10 +168,10 @@ func TestFindPairsForTwoHanders(t *testing.T) {
 	if _, ok := got[3]; ok {
 		t.Error("an off-hand can't tank")
 	}
-	if got[4].Gain != 2 || got[4].With != nil {
-		t.Errorf("two-hander: %+v", got[4])
+	if _, ok := got[4]; ok {
+		t.Error("a two-hander listed for a one-hander and shield")
 	}
-	if rows = Find(eq, pairCands(), pairW, Options{Level: 60, NeedShield: true, ShieldBonus: 7, MaxPrice: 15000}); len(rows) != 1 {
+	if rows = Find(eq, pairCands(), pairW, Options{Level: 60, NeedShield: true, ShieldBonus: 7, MaxPrice: 15000}); len(rows) != 0 {
 		t.Errorf("the max price covers the pair: %+v", rows)
 	}
 	// Other specs keep skipping off-hands while in a two-hander.
@@ -182,12 +182,48 @@ func TestFindPairsForTwoHanders(t *testing.T) {
 	}
 }
 
-// A two-hander costs a shield wearer the shield; a first shield brings its bonus.
+// Picking a two-hander lists no one-handers or shields, and doesn't hold a worn shield against it.
+func TestFindTwoHand(t *testing.T) {
+	for _, eq := range []map[string][]Item{
+		{"MAIN_HAND": {{InvType: "TWOHWEAPON", DPS: 20}}},
+		{"MAIN_HAND": {{InvType: "WEAPON", DPS: 20}}, "OFF_HAND": {{InvType: "SHIELD", Armor: 500, Block: 9, Stats: map[string]float64{"STAMINA": 3}}}}} {
+		rows := Find(eq, pairCands(), pairW, Options{Level: 60, TwoHand: true, HealthPerSt: 15, MinGain: -100})
+		if len(rows) != 1 || rows[0].Item.ID != 4 || rows[0].Gain != 2 {
+			t.Errorf("%+v", rows)
+		} else if len(eq["OFF_HAND"]) > 0 && rows[0].Health != -45 {
+			t.Errorf("the shield's Stamina is still lost: %v", rows[0].Health)
+		}
+	}
+}
+
+// Without a shield: no Holy Shield, blocking or absorb, and nothing to gain from block stats.
+func TestProtTwoHand(t *testing.T) {
+	for _, level := range []int{12, 24, 45, 60} {
+		in := protAt(level)
+		in.TwoHand = true
+		w, err := ComputeProt(in, ProtProfiles["questing"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w.Block != 0 || w.BlockPct != 0 || w.ShieldBonus != 0 || w.BlockChance != 0 || w.Parts["shield"] != 0 {
+			t.Errorf("L%d still blocks: %+v", level, w)
+		}
+		if w.WeaponDPS <= 0 || w.Str <= 0 || w.Sta <= 0 {
+			t.Errorf("L%d: %+v", level, w)
+		}
+		in.Talents[TwoHandSpec] = 3
+		if s, _ := ComputeProt(in, ProtProfiles["questing"]); math.Abs(s.DPS/w.DPS-1.06) > 1e-9 {
+			t.Errorf("L%d: Two-Handed Weapon Specialization gives %v", level, s.DPS/w.DPS)
+		}
+	}
+}
+
+// A first shield brings its bonus.
 func TestFindShieldBonus(t *testing.T) {
 	eq := map[string][]Item{"MAIN_HAND": {{InvType: "WEAPON", DPS: 10}}, "OFF_HAND": {{InvType: "SHIELD", Armor: 50, Block: 5}}}
 	o := Options{Level: 60, NeedShield: true, ShieldBonus: 7, MinGain: -100}
 	for _, r := range Find(eq, pairCands(), pairW, o) {
-		if want := map[int64]float64{1: 8, 2: 5, 4: 22 - 10 - 10 - 7}[r.Item.ID]; r.Gain != want {
+		if want := map[int64]float64{1: 8, 2: 5}[r.Item.ID]; r.Gain != want {
 			t.Errorf("item %d: gain %v, want %v", r.Item.ID, r.Gain, want)
 		}
 	}

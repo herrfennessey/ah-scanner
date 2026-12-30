@@ -46,6 +46,8 @@ type ProtInputs struct {
 	Armor, ShieldBlock, Defense float64 // ShieldBlock: the shield's own block value; Defense: from gear changes
 	WeaponDPS, WeaponSpeed      float64
 	Shield                      bool
+	ShieldArmor                 float64 // the worn shield's own armor, taken off the sheet for a two-hander
+	TwoHand                     bool    // weigh for a two-hander instead of a one-hander and shield
 	Talents                     map[Talent]int
 }
 
@@ -133,7 +135,7 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 	sCrit := sLand * (1 + 0.5*clamp01(in.SpellCrit/100))
 	am := 1 - math.Min(0.75, mobArmor[mobL]/(mobArmor[mobL]+400+85*float64(L)))
 	norm := 2.4
-	if !in.Shield && in.WeaponSpeed >= 3 {
+	if in.TwoHand || !in.Shield && in.WeaponSpeed >= 3 {
 		norm = 3.3 // a two-hander
 	}
 	parts := map[string]float64{}
@@ -187,8 +189,11 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 		parts["consecration"] = uptime * math.Min(n, consTargets) * (rankDamage(consRanks, L) + consCoef*in.SP) * sCrit
 	}
 	var dps float64
-	for _, v := range parts {
-		dps += v
+	for k := range parts {
+		if in.TwoHand { // Two-Handed Weapon Specialization: 2% a rank on all Physical and Holy damage (EV-0022)
+			parts[k] *= 1 + 0.02*rank(TwoHandSpec)
+		}
+		dps += parts[k]
 	}
 
 	// Taking damage.
@@ -204,8 +209,8 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 	return protResult{dps: dps, live: in.HP / math.Max(inc, 1e-6), uptime: uptime, block: block, parts: parts}
 }
 
-// ComputeProt works out the weights for a sheet and a profile, always for a shield wearer: a sheet
-// without one is valued as if it held a shield with no armor or block value.
+// ComputeProt works out the weights for a sheet and a profile. With TwoHand a worn shield is taken off
+// first; otherwise a sheet without a shield is valued as if it held one with no armor or block value.
 func ComputeProt(in ProtInputs, p ProtProfile) (ProtWeights, error) {
 	if in.Level < 10 || in.Level > 60 {
 		return ProtWeights{}, errors.New("level must be 10–60")
@@ -216,8 +221,18 @@ func ComputeProt(in ProtInputs, p ProtProfile) (ProtWeights, error) {
 	if in.Talents == nil {
 		in.Talents = DefaultProtTalents(in.Level)
 	}
+	tough := 1 + 0.02*float64(in.Talents[Toughness])
+	if in.TwoHand {
+		if in.Shield {
+			in.Armor = math.Max(0, in.Armor-in.ShieldArmor*tough)
+		}
+		in.Shield, in.ShieldBlock, in.Block = false, 0, 0
+		if in.WeaponSpeed < 3 {
+			in.WeaponSpeed = 3.4 // a usual two-hander in place of the one-hander, at the same DPS
+		}
+	}
 	worn := in
-	if !in.Shield {
+	if !in.TwoHand && !in.Shield {
 		in.Shield, in.ShieldBlock, in.Block = true, 0, 5
 		if in.WeaponSpeed >= 3 {
 			in.WeaponSpeed = 2.6 // a usual one-hander in place of the two-hander, at the same DPS
@@ -244,7 +259,6 @@ func ComputeProt(in ProtInputs, p ProtProfile) (ProtWeights, error) {
 		return 0
 	}
 	L := in.Level
-	tough := 1 + 0.02*float64(in.Talents[Toughness])
 	r := protState(in, p)
 	w := ProtWeights{DPS: r.dps, LiveSec: r.live, ConsUptime: r.uptime, BlockChance: 100 * r.block, Parts: r.parts,
 		AP:        per(func(x *ProtInputs) { x.AP++ }, 1),
@@ -266,6 +280,9 @@ func ComputeProt(in ProtInputs, p ProtProfile) (ProtWeights, error) {
 			x.Mana += 15 * g
 			x.SpellCrit += g * protSpellCritPerInt[L]
 		}, 1)}
+	if in.TwoHand {
+		return w, nil
+	}
 	// The shield itself: the sheet with a plain one against the same sheet without.
 	bare, plain := worn, in
 	if worn.Shield {

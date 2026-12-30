@@ -94,6 +94,7 @@ const (
 	Conviction           Talent = "conviction"
 	SacredArbiter        Talent = "sacredarbiter"
 	DivineIntellect      Talent = "divineintellect"
+	TwoHandSpec          Talent = "twohandedweaponspecialization"
 )
 
 // protTalentOrder: the level each point lands at (Wowhead's 0/32/19 levelling build, 2026-11-06).

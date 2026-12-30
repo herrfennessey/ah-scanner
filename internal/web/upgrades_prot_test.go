@@ -85,7 +85,7 @@ func getUpgrades(t *testing.T, srv *httptest.Server, query string) (int, upgrade
 
 func TestProtUpgrades(t *testing.T) {
 	srv := protServer(t)
-	code, out := getUpgrades(t, srv, "character=test-pally&preset=prot&content=dungeon&min_gain=0")
+	code, out := getUpgrades(t, srv, "character=test-pally&preset=prot&content=dungeon&weapon=shield&min_gain=0")
 	if code != 200 {
 		t.Fatalf("HTTP %d: %+v", code, out)
 	}
@@ -106,8 +106,8 @@ func TestProtUpgrades(t *testing.T) {
 	if r := rows[900001]; r.With == nil || r.With.ID != 4820 {
 		t.Errorf("one-hander should come with the shield: %+v", r)
 	}
-	if len(axes) != 2 || axes[""] != 30 || axes["b12911"] < 22.3 || axes["b12911"] > 22.31 {
-		t.Errorf("axe DPS by suffix: %v", axes)
+	if len(axes) != 0 {
+		t.Errorf("two-handers listed with a shield: %v", axes)
 	}
 	if r := rows[4122]; r.Item.Stats["SPELL_POWER"] != 30 || r.Item.DPS != 13 {
 		t.Errorf("hidden spell power: %+v", r.Item)
@@ -123,6 +123,29 @@ func TestProtUpgrades(t *testing.T) {
 	}
 	if out.Model.Kind != "prot" || out.Model.Shield || out.Model.Result.ShieldBonus <= 0 {
 		t.Errorf("model: %+v", out.Model)
+	}
+}
+
+// The weapon option: two-handers alone or one-handers and shields; as worn (a two-hander) by default.
+func TestProtWeaponParameter(t *testing.T) {
+	srv := protServer(t)
+	for query, want := range map[string]string{"": "twohand", "&weapon=twohand": "twohand", "&weapon=shield": "shield", "&weapon=x": "twohand"} {
+		code, out := getUpgrades(t, srv, "character=test-pally&preset=prot&content=questing&min_gain=-1000"+query)
+		if code != 200 || out.Model.Weapon != want {
+			t.Fatalf("%q: HTTP %d, weapon %q, want %q", query, code, out.Model.Weapon, want)
+		}
+		axes := map[string]float64{}
+		for _, r := range out.Rows {
+			if two := r.Item.InvType == "TWOHWEAPON"; (r.Slot == "MAIN_HAND" || r.Slot == "OFF_HAND") && two != (want == "twohand") {
+				t.Errorf("%q lists %s", query, r.Item.Name)
+			}
+			if r.Item.ID == 3210 {
+				axes[r.Item.Variant] = r.Item.DPS
+			}
+		}
+		if want == "twohand" && (axes[""] != 30 || axes["b12911"] < 22.3 || axes["b12911"] > 22.31) {
+			t.Errorf("axe DPS by suffix: %v", axes)
+		}
 	}
 }
 

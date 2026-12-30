@@ -500,7 +500,7 @@ func (s *Server) apiUpgrades(w http.ResponseWriter, r *http.Request) {
 		}
 		model = m
 	case "prot":
-		m, err := protModel(c, q.Get("content"), q.Get("survival"))
+		m, err := protModel(c, q.Get("content"), q.Get("survival"), q.Get("weapon"))
 		if err != nil {
 			fail(w, 422, fmt.Errorf("can't work out Protection weights for this character: %w", err))
 			return
@@ -508,7 +508,11 @@ func (s *Server) apiUpgrades(w http.ResponseWriter, r *http.Request) {
 		for k, v := range m.weights {
 			weights[k] = v
 		}
-		o.NeedShield, o.ShieldBonus = true, m.Result.ShieldBonus
+		if o.TwoHand = m.Weapon == "twohand"; o.TwoHand {
+			o.Ignore = append(append([]string{}, o.Ignore...), "BLOCK_RATING", "BLOCK_VALUE")
+		} else {
+			o.NeedShield, o.ShieldBonus = true, m.Result.ShieldBonus
+		}
 		model = m
 	default:
 		m, err := feralModel(c, q.Get("content"))
@@ -618,6 +622,7 @@ type protModelOut struct {
 	Profile upgrade.ProtProfile `json:"profile"`
 	Sheet   map[string]float64  `json:"sheet"`
 	Shield  bool                `json:"shield"` // worn on the armory
+	Weapon  string              `json:"weapon"` // weighed for: "twohand" or "shield"
 	Talents string              `json:"talents"`
 	Result  upgrade.ProtWeights `json:"result"`
 	weights map[string]float64
@@ -626,7 +631,7 @@ type protModelOut struct {
 // protModel runs the Protection model on the armory sheet, which already holds the passive talents
 // (Toughness, Conviction, Deflection). Hit, MP5 and the shield's block value come from the gear.
 // survival overrides the content's worth of 1% longer alive.
-func protModel(c *character, content, survival string) (protModelOut, error) {
+func protModel(c *character, content, survival, weapon string) (protModelOut, error) {
 	if err := needStats(c, "strength", "health", "power", "attack_power", "spell_power", "melee_crit", "spell_crit",
 		"armor", "dodge", "parry", "block", "main_hand_speed"); err != nil {
 		return protModelOut{}, err
@@ -660,18 +665,26 @@ func protModel(c *character, content, survival string) (protModelOut, error) {
 			in.MP5 += it.Stats["MANA_REGENERATION"]
 			if slot == "MAIN_HAND" {
 				in.WeaponDPS = math.Max(in.WeaponDPS, it.DPS)
+				in.TwoHand = in.TwoHand || it.InvType == "TWOHWEAPON"
 			}
 			if it.InvType == "SHIELD" {
-				in.Shield, in.ShieldBlock = true, it.Block
+				in.Shield, in.ShieldBlock, in.ShieldArmor = true, it.Block, it.Armor
 			}
 		}
 	}
 	in.HitPct = rating / 10
+	if weapon == "twohand" || weapon == "shield" { // else as worn
+		in.TwoHand = weapon == "twohand"
+	}
+	weapon = "shield"
+	if in.TwoHand {
+		weapon = "twohand"
+	}
 	res, err := upgrade.ComputeProt(in, prof)
 	if err != nil {
 		return protModelOut{}, err
 	}
-	return protModelOut{Kind: "prot", Content: content, Profile: prof, Shield: in.Shield, Talents: tsrc, Result: res,
+	return protModelOut{Kind: "prot", Content: content, Profile: prof, Shield: in.Shield, Weapon: weapon, Talents: tsrc, Result: res,
 		Sheet: map[string]float64{"level": float64(c.Level), "sp": in.SP, "ap": in.AP, "hp": in.HP, "mana": in.Mana, "armor": in.Armor},
 		// Ratings per 1% (client combat ratings): crit 14, hit 10, dodge 12, parry 15, block 5.
 		weights: map[string]float64{"SPELL_POWER": 1, "SPELL_DAMAGE_DONE": 1, "STRENGTH": res.Str, "AGILITY": res.Agi,

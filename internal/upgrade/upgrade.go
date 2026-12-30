@@ -432,7 +432,8 @@ type Options struct {
 	MaxBelow    int   // with BuyOnce: skip items requiring more than this many levels below
 	HealthPerSt float64
 	Ignore      []string // the preset's ignored stats (see Preset.Ignore)
-	NeedShield  bool     // the spec's off hand is a shield: pair one with a one-hander for a two-hander wearer
+	NeedShield  bool     // one-handers and shields only, offered as pairs to a two-hander wearer
+	TwoHand     bool     // two-handers only; a worn shield's own worth isn't held against them
 	ShieldBonus float64  // what having a shield at all is worth (ProtWeights.ShieldBonus)
 }
 
@@ -451,12 +452,16 @@ func Find(equipped map[string][]Item, cands []Item, w map[string]float64, o Opti
 		if slot == "" || (slot == "OFF_HAND" && o.NeedShield && c.InvType != "SHIELD") {
 			continue
 		}
+		two := c.InvType == "TWOHWEAPON"
+		if o.TwoHand && (slot == "OFF_HAND" || slot == "MAIN_HAND" && !two) || o.NeedShield && two {
+			continue
+		}
 		if twoHanded(equipped) {
 			if o.NeedShield && slot == "OFF_HAND" {
 				shields = append(shields, c)
 				continue
 			}
-			if o.NeedShield && slot == "MAIN_HAND" && c.InvType != "TWOHWEAPON" {
+			if o.NeedShield && slot == "MAIN_HAND" {
 				ones = append(ones, c)
 				continue
 			}
@@ -503,7 +508,9 @@ func makeRow(slot string, c Item, with *Item, replaces []Item, w map[string]floa
 	}
 	old, had := map[string]float64{}, false
 	for _, r := range replaces {
-		gain -= Score(r, w)
+		if !o.TwoHand || r.InvType != "SHIELD" {
+			gain -= Score(r, w)
+		}
 		had = had || r.InvType == "SHIELD"
 		for k, v := range r.Stats {
 			old[k] += v
@@ -511,8 +518,6 @@ func makeRow(slot string, c Item, with *Item, replaces []Item, w map[string]floa
 	}
 	if o.NeedShield && shield && !had {
 		gain += o.ShieldBonus
-	} else if o.NeedShield && had && !shield {
-		gain -= o.ShieldBonus
 	}
 	if gain < o.MinGain {
 		return Row{}, false
