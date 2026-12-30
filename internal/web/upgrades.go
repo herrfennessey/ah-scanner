@@ -252,6 +252,12 @@ func (s *Server) loadCharacter(ctx context.Context, slug string, fresh bool) (*c
 		if variant != "" && len(e.Enchants) == 0 {
 			s.checkSuffix(ctx, c.Name+" "+c.Surname, e.Name, it, e.Level.Value)
 		}
+		// The armory leaves out a caster weapon's hidden power, as the item API does; its damage is right.
+		for k, v := range upgrade.CasterPower(it.ID, s.itemLevel(ctx, it.ID, e.Level.Value), it.Quality) {
+			if it.Stats[k] < v {
+				it.Stats[k] += v
+			}
+		}
 		d := &dollItem{Item: it, ILvl: e.Level.Value}
 		for _, en := range e.Enchants {
 			d.Enchant = en.Display
@@ -429,8 +435,12 @@ func (s *Server) candidates(ctx context.Context, charClass string) ([]upgrade.It
 		for k, v := range t.stats {
 			it.Stats[k] = v
 		}
+		for k, v := range upgrade.CasterPower(it.ID, t.ilvl, it.Quality) {
+			it.Stats[k] += v
+		}
 		it.Flags = append([]string{}, t.flags...)
 		if it.Variant != "" {
+			it.DPS *= upgrade.SuffixDPSShare(it.ID, it.Variant, it.InvType)
 			st, verified, unknown := upgrade.SuffixStats(it.Variant, t.ilvl, it.Quality, t.invType)
 			if st == nil && suffix.Name(it.Variant) != "" {
 				it.Flags = append(it.Flags, "suffix not computed")

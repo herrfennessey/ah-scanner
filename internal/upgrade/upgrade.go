@@ -4,7 +4,7 @@
 // Find. Suffix stats come from the client tables in data.go (go generate).
 package upgrade
 
-//go:generate go run gen.go -build 1.60.1.70959
+//go:generate go run gen.go -build 1.60.1.71619
 
 import (
 	"fmt"

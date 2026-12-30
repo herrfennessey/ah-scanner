@@ -2,10 +2,11 @@
 
 // gen writes data.go: the stat allocations of every random-suffix bonus list (ItemBonus type 2:
 // stat id, share of the budget in 1/10000) and the stat budget per item level (RandPropPoints:
-// Good/Superior/Epic × slot column 0–4), read from the WoW Forever client tables wago.tools
+// Good/Superior/Epic × slot column 0–4), plus the weapons with hidden caster power (ItemSparse
+// Flags_4) and the bonus lists that lower a weapon's damage (ItemBonus type 54), read from the WoW Forever client tables wago.tools
 // publishes.
 //
-//	go run gen.go -build 1.60.1.70959
+//	go run gen.go -build 1.60.1.71619
 package main
 
 import (
@@ -30,12 +31,22 @@ func main() {
 	}
 	type alloc struct{ order, stat, share int }
 	allocs := map[int][]alloc{}
+	reduced := map[int]bool{}
 	for _, r := range table(*build, "ItemBonus") {
+		if r["Type"] == "54" { // ITEM_BONUS_REDUCED_CASTER_DPS
+			reduced[num(r["ParentItemBonusListID"])] = true
+		}
 		if r["Type"] != "2" {
 			continue
 		}
 		allocs[num(r["ParentItemBonusListID"])] = append(allocs[num(r["ParentItemBonusListID"])],
 			alloc{num(r["OrderIndex"]), num(r["Value_0"]), num(r["Value_1"])})
+	}
+	weapons := map[int]int{}
+	for _, r := range table(*build, "ItemSparse") {
+		if f := num(r["Flags_4"]) & 0x700; f != 0 {
+			weapons[num(r["ID"])] = f
+		}
 	}
 	type budget [3][5]int
 	budgets := map[int]budget{}
@@ -75,6 +86,14 @@ func main() {
 		x := budgets[lvl]
 		fmt.Fprintf(&b, "\t%d: {{%s}, {%s}, {%s}},\n", lvl, ints(x[0]), ints(x[1]), ints(x[2]))
 	}
+	b.WriteString("}\n\n// casterWeapons[item id] = 0x100 damage already reduced | 0x200 hidden spell power | 0x400 hidden healing\nvar casterWeapons = map[int64]int{\n")
+	for _, id := range sortedKeys(weapons) {
+		fmt.Fprintf(&b, "\t%d: %#x,\n", id, weapons[id])
+	}
+	b.WriteString("}\n\n// reducedDPS holds the bonus lists that lower their weapon's damage to a caster weapon's.\nvar reducedDPS = map[int64]bool{\n")
+	for _, id := range sortedKeys(reduced) {
+		fmt.Fprintf(&b, "\t%d: true,\n", id)
+	}
 	b.WriteString("}\n")
 	src, err := format.Source(b.Bytes())
 	if err != nil {
@@ -83,7 +102,7 @@ func main() {
 	if err := os.WriteFile("data.go", src, 0o644); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("%d bonus lists, %d item levels", len(allocs), len(budgets))
+	log.Printf("%d bonus lists, %d item levels, %d caster weapons, %d reducing suffixes", len(allocs), len(budgets), len(weapons), len(reduced))
 }
 
 func ints(a [5]int) string {

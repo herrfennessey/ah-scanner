@@ -36,12 +36,19 @@ func protServer(t *testing.T) *httptest.Server {
 		gearItem(900003, "Test Plate", "CHEST", 4, 4, 26, 21, `,"armor":{"value":900}`),
 		gearItem(900004, "Test Mail", "CHEST", 4, 3, 26, 21, `,"armor":{"value":190}`+stats(`{"type":{"type":"EXTRA_ARMOR"},"value":30}`)),
 	}
+	items = append(items, gearItem(4122, "Bookmaker's Scepter", "WEAPONMAINHAND", 2, 4, 37, 24, `,"weapon":{"dps":{"value":13}}`+
+		stats(`{"type":{"type":"INTELLECT"},"value":6}`)))
+	items = append(items, gearItem(3210, "Brutal War Axe", "TWOHWEAPON", 2, 1, 28, 23, `,"weapon":{"dps":{"value":30}}`))
 	var ls []listing.Listing
 	for i, it := range items {
 		if err := st.SetItem(ctx, it); err != nil {
 			t.Fatal(err)
 		}
 		ls = append(ls, listing.Listing{AuctionID: int64(100 + i), ItemID: it.ID, Quantity: 1, UnitPrice: 10000, Buyout: 10000, TimeLeft: listing.Long})
+	}
+	// The same axe plain and "of the Physician", which lowers its damage.
+	for i, v := range []string{"", "b12911"} {
+		ls = append(ls, listing.Listing{AuctionID: int64(200 + i), ItemID: 3210, Variant: v, Quantity: 1, UnitPrice: 10000, Buyout: 10000, TimeLeft: listing.Long})
 	}
 	if _, err := st.ApplySnapshot(ctx, store.Snapshot{HouseID: 113, Kind: listing.Gear, FetchedAt: time.Now().Unix() - 60, SHA256: "g"}, ls); err != nil {
 		t.Fatal(err)
@@ -82,12 +89,15 @@ func TestProtUpgrades(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("HTTP %d: %+v", code, out)
 	}
-	rows := map[int64]upgrade.Row{}
+	rows, axes := map[int64]upgrade.Row{}, map[string]float64{}
 	for _, r := range out.Rows {
 		rows[r.Item.ID] = r
+		if r.Item.ID == 3210 {
+			axes[r.Item.Variant] = r.Item.DPS
+		}
 	}
 	// Block value by item level (9 at 25), not the API's 1237.
-	if r := rows[4820]; r.With == nil || r.With.ID != 900001 || r.Item.Block != 9 || r.Item.Armor != 495 {
+	if r := rows[4820]; r.With == nil || r.With.ID != 4122 || r.Item.Block != 9 || r.Item.Armor != 495 {
 		t.Errorf("shield should come with the one-hander: %+v", r)
 	}
 	if r := rows[4820]; r.Health != 45 { // +3 Stamina at 15 health each
@@ -95,6 +105,12 @@ func TestProtUpgrades(t *testing.T) {
 	}
 	if r := rows[900001]; r.With == nil || r.With.ID != 4820 {
 		t.Errorf("one-hander should come with the shield: %+v", r)
+	}
+	if len(axes) != 2 || axes[""] != 30 || axes["b12911"] < 22.3 || axes["b12911"] > 22.31 {
+		t.Errorf("axe DPS by suffix: %v", axes)
+	}
+	if r := rows[4122]; r.Item.Stats["SPELL_POWER"] != 30 || r.Item.DPS != 13 {
+		t.Errorf("hidden spell power: %+v", r.Item)
 	}
 	if _, ok := rows[900002]; ok {
 		t.Error("a paladin can't use a staff")

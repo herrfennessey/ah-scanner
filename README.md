@@ -175,6 +175,11 @@ back from the armory, whichever is active), and the page explains each one:
   long a mana bar should last are stated assumptions. Threat, weapon speed, and Spirit's
   regeneration between casts and pulls aren't valued.
 
+Caster weapons carry spell power or healing the item API doesn't list, and caster suffixes ("of the
+Sorcerer", "of the Physician"…) lower a weapon's listed damage to 2/3 (29/39 on two-handers). Both
+come from the client tables and the shares `wowsims/forever` matched to in-game tooltips (EV-0112,
+0097, 0110), for every spec (`internal/upgrade/caster.go`).
+
 Feral is pinned to its spec's test vectors. Weights stay editable on the page (kept in the
 browser). Procs, use and equip effects are flagged, not valued. A new spec is a preset in
 `internal/upgrade` plus its model; the page lists specs from `/api/upgrades/specs`.
