@@ -95,6 +95,10 @@ const (
 	SacredArbiter        Talent = "sacredarbiter"
 	DivineIntellect      Talent = "divineintellect"
 	TwoHandSpec          Talent = "twohandedweaponspecialization"
+	Deflection           Talent = "deflection"
+	Anticipation         Talent = "anticipation"
+	DivineStrength       Talent = "divinestrength"     // +2% Strength a rank
+	ChampionOfTheLight   Talent = "championofthelight" // 12% of Intellect as spell damage a rank (EV-0266)
 )
 
 // protTalentOrder: the level each point lands at (Wowhead's 0/32/19 levelling build, 2026-11-06).
@@ -105,11 +109,11 @@ var protTalentOrder = map[Talent][]int{
 	Shieldsworn: {52}, ImpJudgement: {53, 54}, SacredArbiter: {56}}
 
 // shieldBlock is a shield's block value by item level: Classic's ShieldBlockRegular, columns common,
-// uncommon, rare, epic. Combat logs confirm it in Forever (wowsims EV-0045, EV-0227); the API's
+// uncommon, rare, epic (TBC's epic column is higher and wrong here). Combat logs confirm it in Forever (wowsims EV-0045, EV-0227); the API's
 // shield_block is retail's formula (2.5 x armor) and is wrong here. Item levels 1-100.
 var shieldBlock = [4]string{
 	"1 1 1 1 1 2 2 2 3 3 3 4 4 4 5 5 5 6 6 6 7 7 7 8 8 9 9 9 10 10 11 11 12 12 13 13 14 14 15 15 16 17 17 18 19 20 20 21 22 23 23 24 25 26 27 28 29 30 31 32 33 34 35 36 36 37 38 38 39 40 40 41 42 42 43 44 44 45 46 47 47 48 49 50 51 51 52 53 54 55 55 56 57 58 59 60 61 62 63 64",
 	"1 1 1 2 2 2 3 3 3 4 4 4 5 5 5 6 6 6 7 7 7 8 8 9 9 9 10 10 11 11 12 12 13 13 14 14 15 15 16 17 17 18 19 20 20 21 22 23 23 24 25 26 27 28 29 30 31 32 33 34 35 36 36 37 38 38 39 40 40 41 42 42 43 44 44 45 46 47 47 48 49 50 51 51 52 53 54 55 55 56 57 58 59 60 61 62 63 64 65 66",
 	"2 3 3 3 4 4 4 5 5 5 6 6 6 7 7 7 8 8 9 9 9 10 10 11 11 12 12 13 13 14 14 15 15 16 17 17 18 19 20 20 21 22 23 23 24 25 26 27 28 29 30 31 32 33 34 35 36 36 37 38 38 39 40 40 41 42 42 43 44 44 45 46 47 47 48 49 50 51 51 52 53 54 55 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71",
-	"3 4 4 4 6 6 6 7 7 7 9 9 9 10 10 10 11 11 13 13 13 14 14 16 16 17 17 19 19 20 20 21 21 23 24 24 26 27 28 28 30 31 33 33 34 36 37 38 40 41 43 44 46 47 48 50 51 51 53 54 54 56 57 57 58 60 60 61 63 63 64 66 67 67 68 70 71 73 73 74 75 77 78 78 80 81 83 84 85 87 88 90 91 93 94 95 97 98 100 101",
+	"4 4 5 5 5 6 6 6 7 7 7 8 8 9 9 9 10 10 11 11 12 12 13 13 14 14 15 15 16 17 17 18 19 20 20 21 22 23 23 24 25 26 27 28 29 30 31 32 33 34 35 36 36 37 38 38 39 40 40 41 42 42 43 44 44 45 46 47 47 48 49 50 51 51 52 53 54 55 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76",
 }

@@ -1006,8 +1006,8 @@ const DOLL_NAME = { HEAD: "Head", NECK: "Neck", SHOULDER: "Shoulder", BACK: "Bac
   TRINKET_2: "Trinket", MAIN_HAND: "Main hand", OFF_HAND: "Off hand", RANGED: "Relic / ranged" };
 // upgrade rows use grouped slots; map a doll slot to its group
 const dollGroup = (k) => k.startsWith("FINGER") ? "FINGER" : k.startsWith("TRINKET") ? "TRINKET" : k === "HANDS" ? "HAND" : k;
-const WEIGHT_ORDER = ["DPS", "SPELL_HEALING_DONE", "SPELL_POWER", "MANA_REGENERATION", "STRENGTH", "AGILITY", "ATTACK_POWER", "CRIT_RATING", "HIT_RATING", "STAMINA", "INTELLECT", "SPIRIT",
-  "ARMOR", "BLOCK_VALUE", "DEFENSE_SKILL_RATING", "DODGE_RATING", "PARRY_RATING", "BLOCK_RATING"];
+const WEIGHT_ORDER = ["DPS", "SPELL_HEALING_DONE", "SPELL_POWER", "SPELL_DAMAGE_DONE", "MANA_REGENERATION", "STRENGTH", "AGILITY", "ATTACK_POWER", "CRIT_RATING", "HIT_RATING", "STAMINA", "INTELLECT", "SPIRIT",
+  "ARMOR", "EXTRA_ARMOR", "BLOCK_VALUE", "DEFENSE_SKILL_RATING", "DODGE_RATING", "PARRY_RATING", "BLOCK_RATING"];
 const STAT_SHORT = { DPS: "DPS", STRENGTH: "Str", AGILITY: "Agi", STAMINA: "Sta", INTELLECT: "Int", SPIRIT: "Spi", ATTACK_POWER: "AP", CRIT_RATING: "Crit", HIT_RATING: "Hit",
   SPELL_HEALING_DONE: "Heal", SPELL_DAMAGE_DONE: "Spell dmg", SPELL_POWER: "SP", MANA_REGENERATION: "MP5", HEALTH_REGEN: "HP5",
   ARMOR: "Armor", BLOCK_VALUE: "Block value", DEFENSE_SKILL_RATING: "Defense", DODGE_RATING: "Dodge", PARRY_RATING: "Parry", BLOCK_RATING: "Block", EXTRA_ARMOR: "Bonus armor" };
@@ -1070,8 +1070,8 @@ function upgradeList(filter, doll, rows) {
     ${icon({ id: x.id, variant: x.variant, name: x.name, icon: x.icon, quality: x.quality })}
     <div class="up-main">
       <a class="adv-item q${x.quality}" href="${itemHref(x)}">${esc(x.name)}</a>
-      <div class="item-sub">${filter ? "" : `${SLOT_NAME[r.slot] || r.slot} · `}${x.req_level > 1 ? `lvl ${x.req_level} · ` : ""}${statLine(x)}${r.ahead ? ` · <span class="tag tag-hot">level ${x.req_level}</span>` : ""}</div>
-      ${r.with ? `<div class="item-sub">with <a class="q${r.with.quality}" href="${itemHref(r.with)}">${esc(r.with.name)}</a> · ${statLine(r.with)} · ${money(r.with.price)} ${factionName(r.with.house)}</div>` : ""}
+      <div class="item-sub">${filter ? "" : `${SLOT_NAME[r.slot] || r.slot} · `}${x.req_level > 1 ? `lvl ${x.req_level} · ` : ""}${statLine(x)}${r.ahead ? ` · <span class="tag tag-hot">level ${Math.max(x.req_level, r.with ? r.with.req_level : 0)}</span>` : ""}</div>
+      ${r.with ? `<div class="item-sub">${money(x.price)} ${factionName(x.house)} · with <a class="q${r.with.quality}" href="${itemHref(r.with)}">${esc(r.with.name)}</a> · ${r.with.req_level > 1 ? `lvl ${r.with.req_level} · ` : ""}${statLine(r.with)} · ${money(r.with.price)} ${factionName(r.with.house)}</div>` : ""}
       <div class="up-deltas">${r.health ? `<span>${signed(r.health)} health</span>` : ""}${r.mana ? `<span>${signed(r.mana)} mana</span>` : ""}${r.spirit ? `<span>${signed(r.spirit)} spirit</span>` : ""}${[...(x.flags || []), ...(r.unscored || []).map((k) => `${(STAT_FULL[k] || k.replace(/_/g, " ")).toLowerCase()} not scored`)].map((f) => `<span class="vol">${esc(f)}</span>`).join("")}</div>
     </div>
     <div class="up-num"><div class="line"><b>+${r.gain}</b><small>${r.per_gold}/g</small></div><div class="line">${money(x.price + (r.with ? r.with.price : 0))}<small>${r.with ? "for both" : factionName(x.house)}</small></div></div>

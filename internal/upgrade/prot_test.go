@@ -35,7 +35,7 @@ func TestShieldBlockValue(t *testing.T) {
 	for _, c := range []struct {
 		ilvl, quality int
 		want          float64
-	}{{20, 1, 6}, {20, 2, 7}, {40, 3, 20}, {60, 4, 54}, {60, 5, 54}, {0, 2, 0}, {101, 2, 0}} {
+	}{{20, 1, 6}, {20, 2, 7}, {40, 3, 20}, {59, 4, 40}, {60, 4, 41}, {60, 5, 41}, {0, 2, 0}, {101, 2, 0}} {
 		if got := ShieldBlockValue(c.ilvl, c.quality); got != c.want {
 			t.Errorf("ilvl %d quality %d: %v, want %v", c.ilvl, c.quality, got, c.want)
 		}
@@ -274,4 +274,62 @@ func TestProtBlessingOfWisdom(t *testing.T) {
 	p := ProtProfiles["dungeon"]
 	p.BarSec = 1000
 	closeTo(t, "uptime", protState(in, p).uptime, (5000.0/1000+18.0/5-spend)/(135.0/8), 1e-9)
+}
+
+// Holy Shield's 30% lasts 4 blocks: a pack uses them up before the 10 s are over, one mob doesn't.
+func TestProtHolyShieldCharges(t *testing.T) {
+	in := protAt(60)
+	in.Talents = map[Talent]int{HolyShieldTalent: 1}
+	in.Block = 40
+	p := ProtProfile{Targets: 4, HitMult: 1, BarSec: 90}
+	// 2 swings a second at 70% block: 1.4 blocks a second, so 4 charges cover 0.4/1.4 of the time.
+	closeTo(t, "pack", protState(in, p).block, 0.4+0.3*0.4/1.4, 1e-9)
+	p.Targets = 1 // 0.35 blocks a second: up all the time
+	closeTo(t, "one mob", protState(in, p).block, 0.7, 1e-9)
+}
+
+// Champion of the Light turns Intellect into spell damage, Divine Strength raises Strength from gear.
+func TestProtStatTalents(t *testing.T) {
+	p := ProtProfiles["dungeon"]
+	in := protAt(12) // no Consecration yet: mana is worth nothing
+	in.SpellCrit, in.Int = 0, 100
+	in.Talents = map[Talent]int{}
+	base, _ := ComputeProt(in, p)
+	in.Talents[DivineStrength], in.Talents[ChampionOfTheLight] = 5, 5
+	w, _ := ComputeProt(in, p)
+	closeTo(t, "Intellect", w.Int-base.Int, 0.6, 1e-3)
+	in.Talents[ChampionOfTheLight] = 0
+	w, _ = ComputeProt(in, p)
+	closeTo(t, "Strength", w.Str/base.Str, 1.1, 1e-3)
+}
+
+// A two-hander's talent is lost with it, so it lowers what changing to a shield is worth.
+func TestProtShieldBonusCountsLostTwoHandTalent(t *testing.T) {
+	in := protAt(24)
+	in.Shield, in.ShieldBlock, in.Block, in.WeaponSpeed, in.WornTwoHand = false, 0, 0, 2.7, true // a fast one
+	a, _ := ComputeProt(in, ProtProfiles["dungeon"])
+	in.Talents[TwoHandSpec] = 3
+	b, _ := ComputeProt(in, ProtProfiles["dungeon"])
+	if !(b.ShieldBonus < a.ShieldBonus) {
+		t.Errorf("shield bonus %v with the talent, %v without", b.ShieldBonus, a.ShieldBonus)
+	}
+}
+
+// A worn two-hander keeps its own speed, however fast; only a one-hander is swapped for a usual two-hander.
+func TestProtFastTwoHanderKeepsItsSpeed(t *testing.T) {
+	in := protAt(24)
+	in.Shield, in.ShieldBlock, in.Block, in.TwoHand, in.WornTwoHand = false, 0, 0, true, true
+	in.WeaponSpeed = 2.7
+	w, _ := ComputeProt(in, ProtProfiles["questing"])
+	closeTo(t, "white hits", w.Parts["white"], protState(in, ProtProfiles["questing"]).parts["white"], 1e-9)
+	closeTo(t, "seal", w.Parts["seal"], protState(in, ProtProfiles["questing"]).parts["seal"], 1e-9)
+}
+
+func TestProtRespec(t *testing.T) {
+	in := ProtInputs{Level: 60, Str: 110, Int: 100, AP: 300, Mana: 3000, MeleeCrit: 11, SpellCrit: 8, Parry: 10, Armor: 2000}
+	in.Respec(map[Talent]int{DivineStrength: 5, Conviction: 3, Deflection: 5}, map[Talent]int{DivineIntellect: 5, Toughness: 5, Anticipation: 5}, 1500)
+	for what, v := range map[string][2]float64{"Strength": {in.Str, 100}, "Intellect": {in.Int, 110}, "AP": {in.AP, 280}, "mana": {in.Mana, 3150},
+		"crit": {in.MeleeCrit, 5}, "spell crit": {in.SpellCrit, 2.167}, "parry": {in.Parry, 5}, "defense": {in.Defense, 20}, "armor": {in.Armor, 2150}} {
+		closeTo(t, what, v[0], v[1], 1e-9)
+	}
 }

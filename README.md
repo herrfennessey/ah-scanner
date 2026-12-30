@@ -165,7 +165,7 @@ back from the armory, whichever is active), and the page explains each one:
   worth in % damage: 1 in dungeons and on bosses, 0.5 questing, editable on the page. Damage is
   white hits, Seal and Judgement of Fury, Consecration as far as mana lasts, Holy Strike, Holy
   Shield and Retribution Aura on 3 (questing), 4 (dungeon) or 1 (boss) mobs, with Blessing of Wisdom
-  up. Survival is health, armor, avoidance, block and Seal of Fury's absorb against a normal
+  up; Champion of the Light's spell power from Intellect counts too (EV-0266). Survival is health, armor, avoidance, block and Seal of Fury's absorb against a normal
   creature's damage by level. Spell ranks and coefficients are the game files' after the 2026-12-05
   hotfix (`wowsims/forever` EV-0262, 0189, 0045, 0245), which levelling guides from before it
   overstate; Holy Strike's weapon percent also scales its spell power. Crit, mana and health per

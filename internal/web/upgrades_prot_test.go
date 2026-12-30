@@ -168,3 +168,33 @@ func TestUpgradesRefuseAnotherClassesSpec(t *testing.T) {
 		}
 	}
 }
+
+// Every talent the Protection model reads has to be read from the armory.
+func TestPaladinTalentsAreMapped(t *testing.T) {
+	mapped := map[upgrade.Talent]bool{}
+	for _, k := range talentByName {
+		mapped[k] = true
+	}
+	for _, k := range []upgrade.Talent{upgrade.TwoHandSpec, upgrade.DivineStrength, upgrade.ChampionOfTheLight, upgrade.Conviction, upgrade.Precision} {
+		if !mapped[k] {
+			t.Errorf("%s isn't in talentByName", k)
+		}
+	}
+}
+
+// The model reads the Protection group on a sheet taken in it; without one, whichever group is left.
+func TestProtModelTalentGroup(t *testing.T) {
+	protServer(t)
+	v, _ := charCache.Load("test-pally")
+	c := *v.(*character)
+	ret := map[upgrade.Talent]int{upgrade.DivineStrength: 5, upgrade.Conviction: 3}
+	c.Specs = map[string]specGroup{"Retribution": {Talents: ret}} // the active Retribution group had fewer points
+	if m, err := protModel(&c, "questing", "", ""); err != nil || m.Talents != "Retribution talents from the armory" {
+		t.Errorf("%v %+v", err, m.Talents)
+	}
+	c.Specs = map[string]specGroup{"Retribution": {Active: true, Talents: ret}, "Protection": {Talents: map[upgrade.Talent]int{upgrade.Redoubt: 5}}}
+	m, err := protModel(&c, "questing", "", "")
+	if want := 148 - 2*(60-60/1.1); err != nil || m.Sheet["ap"] < want-0.01 || m.Sheet["ap"] > want+0.01 {
+		t.Errorf("%v: AP %v, want %v without Divine Strength", err, m.Sheet["ap"], want)
+	}
+}

@@ -64,7 +64,10 @@ var talentByName = map[string]upgrade.Talent{"Heart of the Wild": upgrade.HotW, 
 	"Reckoning": upgrade.Reckoning, "Iron Creed": upgrade.IronCreed, "Shieldsworn": upgrade.Shieldsworn,
 	"Benediction": upgrade.Benediction, "Improved Judgement": upgrade.ImpJudgement,
 	"Sanctified Judgement": upgrade.SanctifiedJudgement, "Conviction": upgrade.Conviction,
-	"Sacred Arbiter": upgrade.SacredArbiter, "Divine Intellect": upgrade.DivineIntellect}
+	"Sacred Arbiter": upgrade.SacredArbiter, "Divine Intellect": upgrade.DivineIntellect,
+	"Two-Handed Weapon Specialization": upgrade.TwoHandSpec, "Divine Strength": upgrade.DivineStrength,
+	"Deflection": upgrade.Deflection, "Anticipation": upgrade.Anticipation,
+	"Champion of the Light": upgrade.ChampionOfTheLight}
 
 // dollItem is an equipped item as the paper doll shows it.
 type dollItem struct {
@@ -253,10 +256,9 @@ func (s *Server) loadCharacter(ctx context.Context, slug string, fresh bool) (*c
 			s.checkSuffix(ctx, c.Name+" "+c.Surname, e.Name, it, e.Level.Value)
 		}
 		// The armory leaves out a caster weapon's hidden power, as the item API does; its damage is right.
+		// Spell power it does list is an enchant's or a suffix's, and comes on top.
 		for k, v := range upgrade.CasterPower(it.ID, s.itemLevel(ctx, it.ID, e.Level.Value), it.Quality) {
-			if it.Stats[k] < v {
-				it.Stats[k] += v
-			}
+			it.Stats[k] += v
 		}
 		d := &dollItem{Item: it, ILvl: e.Level.Value}
 		for _, en := range e.Enchants {
@@ -632,7 +634,7 @@ type protModelOut struct {
 // (Toughness, Conviction, Deflection). Hit, MP5 and the shield's block value come from the gear.
 // survival overrides the content's worth of 1% longer alive.
 func protModel(c *character, content, survival, weapon string) (protModelOut, error) {
-	if err := needStats(c, "strength", "health", "power", "attack_power", "spell_power", "melee_crit", "spell_crit",
+	if err := needStats(c, "strength", "intellect", "health", "power", "attack_power", "spell_power", "melee_crit", "spell_crit",
 		"armor", "dodge", "parry", "block", "main_hand_speed"); err != nil {
 		return protModelOut{}, err
 	}
@@ -648,8 +650,12 @@ func protModel(c *character, content, survival, weapon string) (protModelOut, er
 	if g, ok := c.Specs["Protection"]; ok && len(g.Talents) > 0 {
 		in.Talents, tsrc = g.Talents, "Protection talents from the armory"
 	} else {
-		for name, g := range c.Specs { // a levelling build can still sit mostly in Retribution
-			if g.Active && len(g.Talents) > 0 {
+		// A levelling build can still sit mostly in Retribution. With both groups in one tree, specGroups
+		// may keep only the inactive one.
+		best := specGroup{}
+		for name, g := range c.Specs {
+			if len(g.Talents) > 0 && (len(best.Talents) == 0 || g.Active && !best.Active) {
+				best = g
 				in.Talents, tsrc = g.Talents, name+" talents from the armory"
 			}
 		}
@@ -657,15 +663,16 @@ func protModel(c *character, content, survival, weapon string) (protModelOut, er
 	in.Str, in.HP, in.Mana, in.AP = c.Stats["strength"], c.Stats["health"], c.Stats["power"], c.Stats["attack_power"]
 	in.SP, in.MeleeCrit, in.SpellCrit = c.Stats["spell_power"], c.Stats["melee_crit"], c.Stats["spell_crit"]
 	in.Armor, in.Dodge, in.Parry, in.Block = c.Stats["armor"], c.Stats["dodge"], c.Stats["parry"], c.Stats["block"]
-	in.WeaponSpeed = c.Stats["main_hand_speed"]
-	var rating float64
+	in.WeaponSpeed, in.Int = c.Stats["main_hand_speed"], c.Stats["intellect"]
+	var rating, itemArmor float64
 	for slot, items := range c.Equipped {
 		for _, it := range items {
 			rating += it.Stats["HIT_RATING"]
+			itemArmor += it.Armor
 			in.MP5 += it.Stats["MANA_REGENERATION"]
 			if slot == "MAIN_HAND" {
 				in.WeaponDPS = math.Max(in.WeaponDPS, it.DPS)
-				in.TwoHand = in.TwoHand || it.InvType == "TWOHWEAPON"
+				in.WornTwoHand = in.WornTwoHand || it.InvType == "TWOHWEAPON"
 			}
 			if it.InvType == "SHIELD" {
 				in.Shield, in.ShieldBlock, in.ShieldArmor = true, it.Block, it.Armor
@@ -673,6 +680,15 @@ func protModel(c *character, content, survival, weapon string) (protModelOut, er
 		}
 	}
 	in.HitPct = rating / 10
+	if g, ok := c.Specs["Protection"]; ok && !g.Active && len(g.Talents) > 0 {
+		for _, act := range c.Specs { // the sheet was taken in the other group
+			if act.Active {
+				in.Respec(act.Talents, in.Talents, itemArmor)
+				tsrc += " (sheet rescaled from the active spec)"
+			}
+		}
+	}
+	in.TwoHand = in.WornTwoHand
 	if weapon == "twohand" || weapon == "shield" { // else as worn
 		in.TwoHand = weapon == "twohand"
 	}

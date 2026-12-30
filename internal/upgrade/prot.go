@@ -40,6 +40,7 @@ var ProtProfiles = map[string]ProtProfile{
 type ProtInputs struct {
 	Level                       int
 	AP, SP, Str, HP, Mana, MP5  float64
+	Int                         float64 // for Champion of the Light, whose spell power the sheet leaves out
 	MeleeCrit, SpellCrit        float64
 	HitPct                      float64 // from gear; Precision is added here
 	Dodge, Parry, Block         float64
@@ -47,6 +48,7 @@ type ProtInputs struct {
 	WeaponDPS, WeaponSpeed      float64
 	Shield                      bool
 	ShieldArmor                 float64 // the worn shield's own armor, taken off the sheet for a two-hander
+	WornTwoHand                 bool    // the sheet is in a two-hander
 	TwoHand                     bool    // weigh for a two-hander instead of a one-hander and shield
 	Talents                     map[Talent]int
 }
@@ -98,6 +100,7 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 	rank := func(k Talent) float64 { return float64(t[k]) }
 	mobL := max(1, min(L+p.Delta, 63))
 	n := float64(p.Targets)
+	sp := in.SP + 0.12*rank(ChampionOfTheLight)*in.Int // EV-0266
 
 	// Being hit (wowsims target.go: 0.2 points of everything per level of difference).
 	up, def := 0.2*float64(p.Delta), 0.04*in.Defense
@@ -116,7 +119,7 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 		block = math.Min(open, pc(base+redoubt))
 		if hasShieldSpell { // +30% until 4 blocks or 10 s, every 10 s
 			with := math.Min(open, pc(base+redoubt+30))
-			hsUp = math.Min(1, 4/math.Max(0.4, swings*with))
+			hsUp = 0.4 / math.Max(0.4, swings*with)
 			block = hsUp*with + (1-hsUp)*block
 		}
 	}
@@ -134,9 +137,10 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 	sLand := 1 - math.Max(0, 0.04+0.01*float64(p.Delta)-hit)
 	sCrit := sLand * (1 + 0.5*clamp01(in.SpellCrit/100))
 	am := 1 - math.Min(0.75, mobArmor[mobL]/(mobArmor[mobL]+400+85*float64(L)))
+	twoHander := in.TwoHand || !in.Shield && in.WornTwoHand
 	norm := 2.4
-	if in.TwoHand || !in.Shield && in.WeaponSpeed >= 3 {
-		norm = 3.3 // a two-hander
+	if twoHander {
+		norm = 3.3
 	}
 	parts := map[string]float64{}
 	// White swings, with Reckoning's extra ones (8% a rank per block, once per 1.5 s; 20% per crit taken).
@@ -145,17 +149,17 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 	parts["white"] = rate * (in.WeaponDPS + in.AP/14) * in.WeaponSpeed * am * (land - tb.glance - critW + tb.glance*tb.gMult + 2*critW)
 	sealHit := 0.0
 	if _, ok := rankAt(sealRanks, L); ok {
-		sealHit = (rankDamage(sealRanks, L) + sealCoef*in.SP) * (1 + mc)
+		sealHit = (rankDamage(sealRanks, L) + sealCoef*sp) * (1 + mc)
 	}
 	parts["seal"] = rate * land * sealHit
 	judgeCD := 10 - rank(ImpJudgement)
-	parts["judgement"] = (rankDamage(judgeRanks, L) + judgeCoef*in.SP) * (1 - mMiss) * (1 + jc) / judgeCD
+	parts["judgement"] = (rankDamage(judgeRanks, L) + judgeCoef*sp) * (1 - mMiss) * (1 + jc) / judgeCD
 	strikeCD := 10 - 4*rank(Shieldsworn)
 	st, _ := rankAt(strikeRanks, L)
-	parts["strike"] = st.pct * (in.WeaponDPS*in.WeaponSpeed + norm*in.AP/14 + rankDamage(strikeRanks, L) + strikeCoef*in.SP) *
+	parts["strike"] = st.pct * (in.WeaponDPS*in.WeaponSpeed + norm*in.AP/14 + rankDamage(strikeRanks, L) + strikeCoef*sp) *
 		land * (1 + mc) * (1 + 0.2*rank(SacredArbiter)) / strikeCD
 	if hasShieldSpell {
-		hs := hsRank.dmg + holyShieldCoef*in.SP
+		hs := hsRank.dmg + holyShieldCoef*sp
 		hsBlocks := math.Min(blocks, 0.4) // 4 charges a cast
 		parts["shield"] = hsBlocks * hs * sLand
 		if t[Shieldsworn] > 0 {
@@ -186,11 +190,11 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 		refund := []float64{0, 0.33 * 0.2, 0.66 * 0.4, 0.6}[max(0, min(t[SanctifiedJudgement], 3))]
 		spend -= refund * seal.cost * cheap / judgeCD
 		uptime = clamp01((income - spend) / (cons.cost * cheap / consSecs))
-		parts["consecration"] = uptime * math.Min(n, consTargets) * (rankDamage(consRanks, L) + consCoef*in.SP) * sCrit
+		parts["consecration"] = uptime * math.Min(n, consTargets) * (rankDamage(consRanks, L) + consCoef*sp) * sCrit
 	}
 	var dps float64
 	for k := range parts {
-		if in.TwoHand { // Two-Handed Weapon Specialization: 2% a rank on all Physical and Holy damage (EV-0022)
+		if twoHander { // Two-Handed Weapon Specialization: 2% a rank on all Physical and Holy damage (EV-0022)
 			parts[k] *= 1 + 0.02*rank(TwoHandSpec)
 		}
 		dps += parts[k]
@@ -207,6 +211,25 @@ func protState(in ProtInputs, p ProtProfile) protResult {
 		inc = math.Max(inc-parts["seal"], 0.1*inc) // Seal of Fury absorbs what it deals
 	}
 	return protResult{dps: dps, live: in.HP / math.Max(inc, 1e-6), uptime: uptime, block: block, parts: parts}
+}
+
+// Respec moves a sheet taken in one talent group to another: the passive talents the sheet holds.
+// itemArmor is the worn items' own armor.
+func (in *ProtInputs) Respec(from, to map[Talent]int, itemArmor float64) {
+	diff := func(k Talent) float64 { return float64(to[k] - from[k]) }
+	scale := func(v float64, k Talent) float64 {
+		return v / (1 + 0.02*float64(from[k])) * (1 + 0.02*float64(to[k]))
+	}
+	str, intel := scale(in.Str, DivineStrength), scale(in.Int, DivineIntellect)
+	in.AP += 2 * (str - in.Str)
+	in.Mana += 15 * (intel - in.Int)
+	in.SpellCrit += (intel - in.Int) * protSpellCritPerInt[max(0, min(in.Level, 60))]
+	in.Str, in.Int = str, intel
+	in.MeleeCrit += 2 * diff(Conviction)
+	in.SpellCrit += 2 * diff(Conviction)
+	in.Parry += diff(Deflection)
+	in.Defense += 4 * diff(Anticipation)
+	in.Armor += 0.02 * diff(Toughness) * itemArmor
 }
 
 // ComputeProt works out the weights for a sheet and a profile. With TwoHand a worn shield is taken off
@@ -227,14 +250,14 @@ func ComputeProt(in ProtInputs, p ProtProfile) (ProtWeights, error) {
 			in.Armor = math.Max(0, in.Armor-in.ShieldArmor*tough)
 		}
 		in.Shield, in.ShieldBlock, in.Block = false, 0, 0
-		if in.WeaponSpeed < 3 {
+		if !in.WornTwoHand {
 			in.WeaponSpeed = 3.4 // a usual two-hander in place of the one-hander, at the same DPS
 		}
 	}
 	worn := in
 	if !in.TwoHand && !in.Shield {
 		in.Shield, in.ShieldBlock, in.Block = true, 0, 5
-		if in.WeaponSpeed >= 3 {
+		if in.WornTwoHand {
 			in.WeaponSpeed = 2.6 // a usual one-hander in place of the two-hander, at the same DPS
 		}
 	}
@@ -261,8 +284,12 @@ func ComputeProt(in ProtInputs, p ProtProfile) (ProtWeights, error) {
 	L := in.Level
 	r := protState(in, p)
 	w := ProtWeights{DPS: r.dps, LiveSec: r.live, ConsUptime: r.uptime, BlockChance: 100 * r.block, Parts: r.parts,
-		AP:        per(func(x *ProtInputs) { x.AP++ }, 1),
-		Str:       per(func(x *ProtInputs) { x.Str++; x.AP += 2 }, 1),
+		AP: per(func(x *ProtInputs) { x.AP++ }, 1),
+		Str: per(func(x *ProtInputs) {
+			g := 1 + 0.02*float64(x.Talents[DivineStrength])
+			x.Str += g
+			x.AP += 2 * g
+		}, 1),
 		Agi:       per(func(x *ProtInputs) { x.MeleeCrit += protCritPerAgi[L]; x.Dodge += protCritPerAgi[L]; x.Armor += 2 }, 1),
 		Sta:       per(func(x *ProtInputs) { x.HP += HealthPerStamina }, 1),
 		MP5:       per(func(x *ProtInputs) { x.MP5++ }, 1),
@@ -277,6 +304,7 @@ func ComputeProt(in ProtInputs, p ProtProfile) (ProtWeights, error) {
 		Defense:   per(func(x *ProtInputs) { x.Defense++ }, 1),
 		Int: per(func(x *ProtInputs) {
 			g := 1 + 0.02*float64(x.Talents[DivineIntellect])
+			x.Int += g
 			x.Mana += 15 * g
 			x.SpellCrit += g * protSpellCritPerInt[L]
 		}, 1)}
