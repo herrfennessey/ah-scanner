@@ -1006,9 +1006,9 @@ const DOLL_NAME = { HEAD: "Head", NECK: "Neck", SHOULDER: "Shoulder", BACK: "Bac
   TRINKET_2: "Trinket", MAIN_HAND: "Main hand", OFF_HAND: "Off hand", RANGED: "Relic / ranged" };
 // upgrade rows use grouped slots; map a doll slot to its group
 const dollGroup = (k) => k.startsWith("FINGER") ? "FINGER" : k.startsWith("TRINKET") ? "TRINKET" : k === "HANDS" ? "HAND" : k;
-const WEIGHT_ORDER = ["DPS", "SPELL_HEALING_DONE", "SPELL_POWER", "SPELL_DAMAGE_DONE", "MANA_REGENERATION", "STRENGTH", "AGILITY", "ATTACK_POWER", "CRIT_RATING", "HIT_RATING", "STAMINA", "INTELLECT", "SPIRIT",
+const WEIGHT_ORDER = ["DPS", "HITS", "SPELL_HEALING_DONE", "SPELL_POWER", "SPELL_DAMAGE_DONE", "MANA_REGENERATION", "STRENGTH", "AGILITY", "ATTACK_POWER", "CRIT_RATING", "HIT_RATING", "STAMINA", "INTELLECT", "SPIRIT",
   "ARMOR", "EXTRA_ARMOR", "BLOCK_VALUE", "DEFENSE_SKILL_RATING", "DODGE_RATING", "PARRY_RATING", "BLOCK_RATING"];
-const STAT_SHORT = { DPS: "DPS", STRENGTH: "Str", AGILITY: "Agi", STAMINA: "Sta", INTELLECT: "Int", SPIRIT: "Spi", ATTACK_POWER: "AP", CRIT_RATING: "Crit", HIT_RATING: "Hit",
+const STAT_SHORT = { DPS: "DPS", HITS: "Hits/s", STRENGTH: "Str", AGILITY: "Agi", STAMINA: "Sta", INTELLECT: "Int", SPIRIT: "Spi", ATTACK_POWER: "AP", CRIT_RATING: "Crit", HIT_RATING: "Hit",
   SPELL_HEALING_DONE: "Heal", SPELL_DAMAGE_DONE: "Spell dmg", SPELL_POWER: "SP", MANA_REGENERATION: "MP5", HEALTH_REGEN: "HP5",
   ARMOR: "Armor", BLOCK_VALUE: "Block value", DEFENSE_SKILL_RATING: "Defense", DODGE_RATING: "Dodge", PARRY_RATING: "Parry", BLOCK_RATING: "Block", EXTRA_ARMOR: "Bonus armor" };
 // Weights show 2 decimals, small ones (armor) 3.
@@ -1023,7 +1023,7 @@ function statLine(it) {
   const parts = Object.entries(it.stats || {}).filter(([, v]) => v).map(([k, v]) => `+${v} ${STAT_SHORT[k] || k.toLowerCase().replace(/_/g, " ")}`);
   if (it.block) parts.unshift(`${it.block} block`);
   if (it.armor) parts.unshift(`${it.armor} armor`);
-  if (it.dps) parts.unshift(`${it.dps.toFixed(1)} dps`);
+  if (it.dps) parts.unshift(`${it.dps.toFixed(1)} dps${it.speed ? ` · ${it.speed.toFixed(2)} speed` : ""}`);
   const line = parts.join(" · ");
   return it.approx && line ? `<span class="approx" title="Suffix stats worked out from the game data; this slot isn't checked against a real character yet, so they may be off by a point or two.">≈ ${line}</span>` : line;
 }
@@ -1130,7 +1130,7 @@ function protLine(m) {
   const parts = Object.entries(r.Parts).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${names[k] || k} ${Math.round(100 * v / r.DPS)}%`).join(", ");
   return `<p class="fine up-model"><b>${esc(p.Name)}</b> (${p.Targets} mob${p.Targets === 1 ? "" : "s"}, ${p.Delta ? `+${p.Delta} level${p.Delta === 1 ? "" : "s"}` : "your level"}): about <b>${Math.round(r.DPS)} DPS</b> (${parts}),
     ${Math.round(r.BlockChance)}% block, Consecration up ${Math.round(100 * r.ConsUptime)}% of the time on your mana. 1% longer alive counts as ${+p.Survival.toFixed(2)}% damage.
-    Per point against 1 spell power: Stamina ${n(r.Sta)} · Strength ${n(r.Str)} · Agility ${n(r.Agi)} · Intellect ${n(r.Int)} · weapon DPS ${n(r.WeaponDPS)} · 100 armor ${n(100 * r.Armor)} · block value ${n(r.Block)}.
+    Per point against 1 spell power: Stamina ${n(r.Sta)} · Strength ${n(r.Str)} · Agility ${n(r.Agi)} · Intellect ${n(r.Int)} · weapon DPS ${n(r.WeaponDPS)} · +1 hit a second at the same DPS ${n(r.Hits)} · 100 armor ${n(100 * r.Armor)} · block value ${n(r.Block)}.
     ${m.weapon === "twohand" ? `<b>Two-hander</b>: no blocking, Holy Shield or Seal of Fury absorb. ${m.shield ? "The shield you wear isn't counted against two-handers. " : ""}` : m.shield ? "" : `<b>No shield on</b>: weights are for a one-hander and shield, and having a shield is worth ${Math.round(r.ShieldBonus)} before its stats. `}From level ${sh.level}, ${Math.round(sh.hp)} health, ${Math.round(sh.mana)} mana,
     ${Math.round(sh.sp)} spell power, ${Math.round(sh.ap)} AP, ${Math.round(sh.armor)} armor; ${esc(m.talents)}. Blessing of Wisdom, mob counts and how hard they hit are assumptions.</p>`;
 }

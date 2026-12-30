@@ -162,6 +162,9 @@ func (s *Server) loadCharacter(ctx context.Context, slug string, fresh bool) (*c
 				DPS struct {
 					Value float64 `json:"value"`
 				} `json:"dps"`
+				Speed struct {
+					Value float64 `json:"value"` // milliseconds
+				} `json:"attack_speed"`
 			} `json:"weapon"`
 			Armor struct {
 				Value float64 `json:"value"`
@@ -241,7 +244,7 @@ func (s *Server) loadCharacter(ctx context.Context, slug string, fresh bool) (*c
 			variant = "b" + strings.Join(parts, ":")
 		}
 		it := upgrade.Item{ID: e.Item.ID, Variant: variant, Name: e.Name,
-			Quality: qualities[e.Quality.Type], InvType: e.InvType.Type, Stats: st, DPS: e.Weapon.DPS.Value,
+			Quality: qualities[e.Quality.Type], InvType: e.InvType.Type, Stats: st, DPS: e.Weapon.DPS.Value, Speed: e.Weapon.Speed.Value / 1000,
 			Flags: spellFlags(e.Spells), Armor: e.Armor.Value}
 		s.Store.DB.QueryRowContext(ctx, `SELECT COALESCE(icon,'') FROM item WHERE id=?`, it.ID).Scan(&it.Icon)
 		if it.Icon == "" {
@@ -379,6 +382,7 @@ func (s *Server) candidates(ctx context.Context, charClass string, noLight bool)
 		stats   map[string]float64
 		flags   []string
 		dps     float64
+		speed   float64
 		armor   float64
 	}
 	tips := map[int64]*tip{}
@@ -409,6 +413,9 @@ func (s *Server) candidates(ctx context.Context, charClass string, noLight bool)
 				DPS struct {
 					Value float64 `json:"value"`
 				} `json:"dps"`
+				Speed struct {
+					Value float64 `json:"value"` // milliseconds
+				} `json:"attack_speed"`
 			} `json:"weapon"`
 			Armor struct {
 				Value float64 `json:"value"`
@@ -417,7 +424,7 @@ func (s *Server) candidates(ctx context.Context, charClass string, noLight bool)
 		if json.Unmarshal([]byte(raw), &t) != nil {
 			continue
 		}
-		tips[id] = &tip{ilvl, t.InvType.Type, t.Class.ID, t.Sub.ID, statsOf(t.Stats), spellFlags(t.Spells), t.Weapon.DPS.Value, t.Armor.Value}
+		tips[id] = &tip{ilvl, t.InvType.Type, t.Class.ID, t.Sub.ID, statsOf(t.Stats), spellFlags(t.Spells), t.Weapon.DPS.Value, t.Weapon.Speed.Value / 1000, t.Armor.Value}
 	}
 	rows.Close()
 	var out []upgrade.Item
@@ -426,7 +433,7 @@ func (s *Server) candidates(ctx context.Context, charClass string, noLight bool)
 		if t == nil || !upgrade.Usable(charClass, t.class, t.sub) || noLight && upgrade.LightArmor(t.class, t.sub, t.invType) {
 			continue
 		}
-		it.InvType, it.DPS, it.Armor = t.invType, t.dps, t.armor
+		it.InvType, it.DPS, it.Speed, it.Armor = t.invType, t.dps, t.speed, t.armor
 		if it.InvType == "SHIELD" {
 			it.Block = upgrade.ShieldBlockValue(t.ilvl, it.Quality)
 		}
@@ -704,7 +711,7 @@ func protModel(c *character, content, survival, weapon string) (protModelOut, er
 		Sheet: map[string]float64{"level": float64(c.Level), "sp": in.SP, "ap": in.AP, "hp": in.HP, "mana": in.Mana, "armor": in.Armor},
 		// Ratings per 1% (client combat ratings): crit 14, hit 10, dodge 12, parry 15, block 5.
 		weights: map[string]float64{"SPELL_POWER": 1, "SPELL_DAMAGE_DONE": 1, "STRENGTH": res.Str, "AGILITY": res.Agi,
-			"STAMINA": res.Sta, "INTELLECT": res.Int, "ATTACK_POWER": res.AP, "MANA_REGENERATION": res.MP5, "DPS": res.WeaponDPS,
+			"STAMINA": res.Sta, "INTELLECT": res.Int, "ATTACK_POWER": res.AP, "MANA_REGENERATION": res.MP5, "DPS": res.WeaponDPS, "HITS": res.Hits,
 			"CRIT_RATING": res.Crit / 14, "HIT_RATING": res.Hit / 10, "DODGE_RATING": res.Dodge / 12, "PARRY_RATING": res.Parry / 15,
 			"BLOCK_RATING": res.BlockPct / 5, "DEFENSE_SKILL_RATING": res.Defense, "ARMOR": res.Armor, "EXTRA_ARMOR": res.Armor,
 			"BLOCK_VALUE": res.Block}}, nil

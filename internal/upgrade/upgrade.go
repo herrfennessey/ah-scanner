@@ -394,6 +394,7 @@ type Item struct {
 	ReqLevel int                `json:"req_level"`
 	Stats    map[string]float64 `json:"stats"`
 	DPS      float64            `json:"dps,omitempty"`
+	Speed    float64            `json:"speed,omitempty"` // seconds a swing
 	Armor    float64            `json:"armor,omitempty"`
 	Block    float64            `json:"block,omitempty"` // a shield's block value (ShieldBlockValue)
 	Flags    []string           `json:"flags,omitempty"`
@@ -405,6 +406,13 @@ type Item struct {
 // Score is the weighted value of an item; Stamina, Intellect and Spirit count only when weighted.
 func Score(it Item, w map[string]float64) float64 {
 	s := it.DPS*w["DPS"] + it.Armor*w["ARMOR"] + it.Block*w["BLOCK_VALUE"]
+	if it.DPS > 0 && w["HITS"] != 0 { // swings a second: a seal adds the same to every hit
+		speed := it.Speed
+		if speed <= 0 {
+			speed = 2.4 // not given: a middling one-hander
+		}
+		s += w["HITS"] / speed
+	}
 	for k, v := range it.Stats {
 		s += v * w[k]
 	}

@@ -59,6 +59,7 @@ type ProtWeights struct {
 	Str, Agi, Sta, Int, AP, MP5, WeaponDPS float64
 	Crit, Hit, Dodge, Parry, BlockPct      float64
 	Armor, Block, Defense, ShieldBonus     float64
+	Hits                                   float64 // +1 swing a second at the same weapon DPS
 	DPS, LiveSec, ConsUptime, BlockChance  float64
 	Parts                                  map[string]float64 // DPS by source
 }
@@ -294,6 +295,7 @@ func ComputeProt(in ProtInputs, p ProtProfile) (ProtWeights, error) {
 		Sta:       per(func(x *ProtInputs) { x.HP += HealthPerStamina }, 1),
 		MP5:       per(func(x *ProtInputs) { x.MP5++ }, 1),
 		WeaponDPS: per(func(x *ProtInputs) { x.WeaponDPS++ }, 1),
+		Hits:      per(func(x *ProtInputs) { x.WeaponSpeed = 1 / (1/x.WeaponSpeed + 0.01) }, 0.01),
 		Crit:      per(func(x *ProtInputs) { x.MeleeCrit++; x.SpellCrit++ }, 1),
 		Hit:       per(func(x *ProtInputs) { x.HitPct++ }, 1),
 		Dodge:     per(func(x *ProtInputs) { x.Dodge++ }, 1),
