@@ -196,6 +196,54 @@ func TestFindTwoHand(t *testing.T) {
 	}
 }
 
+// The page's linear weapon score against the whole model with each weapon swapped in, on a real level 15
+// sheet: Seal of Fury hits as hard from a fast weapon as from a slow one.
+func TestProtWeaponScoreMatchesTheModel(t *testing.T) {
+	in := ProtInputs{Level: 15, AP: 103, SP: 11, Str: 39, Int: 29, HP: 511, Mana: 437, MeleeCrit: 4.45, SpellCrit: 4.9, Dodge: 4.37, Parry: 4.8,
+		Block: 4.8, Armor: 912, ShieldBlock: 6, WeaponDPS: 5.526, WeaponSpeed: 1.9, Shield: true,
+		Talents: map[Talent]int{Benediction: 5, ImpJudgement: 2, SanctifiedJudgement: 2}}
+	p := ProtProfiles["dungeon"]
+	w, err := ComputeProt(in, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	weights := map[string]float64{"DPS": w.WeaponDPS, "HITS": w.Hits, "SPELL_POWER": 1}
+	utility := func(x ProtInputs) float64 { r := protState(x, p); return math.Log(r.dps) + p.Survival*math.Log(r.live) }
+	more := in
+	more.SP++
+	unit := utility(more) - utility(in)
+	worn := Item{DPS: 5.526, Speed: 1.9, Stats: map[string]float64{"SPELL_POWER": 10}}
+	for _, c := range []Item{{DPS: 7.3, Speed: 2.4}, {DPS: 7.2, Speed: 2.5}, {DPS: 8.7, Speed: 2.3}, {DPS: 6.3, Speed: 1.9}, {DPS: 5.4, Speed: 2.5}} {
+		x := in
+		x.WeaponDPS, x.WeaponSpeed, x.SP = c.DPS, c.Speed, in.SP-10
+		exact := (utility(x) - utility(in)) / unit
+		closeTo(t, "gain", Score(c, weights)-Score(worn, weights), exact, 3)
+	}
+}
+
+// Swapping a slow two-hander for a one-hander and a plain shield: the speed counts once, in Hits, and not
+// again in the shield bonus.
+func TestProtPairCountsSpeedOnce(t *testing.T) {
+	in := ProtInputs{Level: 15, AP: 103, SP: 11, Str: 39, Int: 29, HP: 511, Mana: 437, MeleeCrit: 4.45, SpellCrit: 4.9, Dodge: 4.37, Parry: 4.8,
+		Armor: 912, WeaponDPS: 8, WeaponSpeed: 3.6, WornTwoHand: true,
+		Talents: map[Talent]int{Benediction: 5, ImpJudgement: 2, SanctifiedJudgement: 2}}
+	for name, p := range ProtProfiles {
+		w, err := ComputeProt(in, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		utility := func(x ProtInputs) float64 { r := protState(x, p); return math.Log(r.dps) + p.Survival*math.Log(r.live) }
+		pair := in
+		pair.WeaponSpeed, pair.Shield, pair.Block = 2.6, true, 5
+		more := pair
+		more.SP++
+		exact := (utility(pair) - utility(in)) / (utility(more) - utility(pair))
+		weights := map[string]float64{"DPS": w.WeaponDPS, "HITS": w.Hits}
+		got := Score(Item{DPS: 8, Speed: 2.6}, weights) - Score(Item{DPS: 8, Speed: 3.6}, weights) + w.ShieldBonus
+		closeTo(t, name, got, exact, 0.2)
+	}
+}
+
 // Without a shield: no Holy Shield, blocking or absorb, and nothing to gain from block stats.
 func TestProtTwoHand(t *testing.T) {
 	for _, level := range []int{12, 24, 45, 60} {

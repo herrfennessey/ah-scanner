@@ -175,8 +175,9 @@ back from the armory, whichever is active), and the page explains each one:
   two-handers (usual while levelling in Retribution talents; no block, Holy Shield or absorb), or
   one-handers and shields, offered as pairs to someone in a two-hander. It starts as whatever is
   worn. Mob counts, how hard elites hit and how long a mana bar should last are stated assumptions.
-  Cloth and leather are left out unless asked for (cloaks aside). Threat, weapon speed, and Spirit's
-  regeneration between casts and pulls aren't valued.
+  Cloth and leather are left out unless asked for (cloaks aside). Weapons are scored on DPS and on
+  hits a second, since Seal of Fury adds the same to every hit. Threat and Spirit's regeneration
+  between casts and pulls aren't valued.
 
 Caster weapons carry spell power or healing the item API doesn't list, and caster suffixes ("of the
 Sorcerer", "of the Physician"…) lower a weapon's listed damage to 2/3 (29/39 on two-handers). Both
