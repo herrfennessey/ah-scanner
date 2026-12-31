@@ -320,6 +320,8 @@ func ComputeProt(in ProtInputs, p ProtProfile) (ProtWeights, error) {
 		bare.Shield, bare.ShieldBlock, bare.Block = false, 0, 0
 	}
 	w.ShieldBonus = (utility(plain) - utility(bare)) / sp
+	// Hits already scores the change from a two-hander's speed, so it comes off here.
+	w.ShieldBonus -= w.Hits * (1/plain.WeaponSpeed - 1/bare.WeaponSpeed)
 	return w, nil
 }
 

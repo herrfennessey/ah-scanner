@@ -221,6 +221,29 @@ func TestProtWeaponScoreMatchesTheModel(t *testing.T) {
 	}
 }
 
+// Swapping a slow two-hander for a one-hander and a plain shield: the speed counts once, in Hits, and not
+// again in the shield bonus.
+func TestProtPairCountsSpeedOnce(t *testing.T) {
+	in := ProtInputs{Level: 15, AP: 103, SP: 11, Str: 39, Int: 29, HP: 511, Mana: 437, MeleeCrit: 4.45, SpellCrit: 4.9, Dodge: 4.37, Parry: 4.8,
+		Armor: 912, WeaponDPS: 8, WeaponSpeed: 3.6, WornTwoHand: true,
+		Talents: map[Talent]int{Benediction: 5, ImpJudgement: 2, SanctifiedJudgement: 2}}
+	for name, p := range ProtProfiles {
+		w, err := ComputeProt(in, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		utility := func(x ProtInputs) float64 { r := protState(x, p); return math.Log(r.dps) + p.Survival*math.Log(r.live) }
+		pair := in
+		pair.WeaponSpeed, pair.Shield, pair.Block = 2.6, true, 5
+		more := pair
+		more.SP++
+		exact := (utility(pair) - utility(in)) / (utility(more) - utility(pair))
+		weights := map[string]float64{"DPS": w.WeaponDPS, "HITS": w.Hits}
+		got := Score(Item{DPS: 8, Speed: 2.6}, weights) - Score(Item{DPS: 8, Speed: 3.6}, weights) + w.ShieldBonus
+		closeTo(t, name, got, exact, 0.2)
+	}
+}
+
 // Without a shield: no Holy Shield, blocking or absorb, and nothing to gain from block stats.
 func TestProtTwoHand(t *testing.T) {
 	for _, level := range []int{12, 24, 45, 60} {
